@@ -34,7 +34,7 @@ class MenuService
         'kpi.manage' => ['kpi.manage', 'manage_kpi_settings'],
         'catalog.view' => ['catalog.view', 'manage_packages'],
         'reports.view' => ['reports.view', 'view_sales_reports'],
-        'settings.manage' => ['settings.manage', 'manage_dispatch_settings', 'manage_office_locations'],
+        'settings.manage' => ['settings.manage'],
         'users.view' => ['users.view', 'manage_users'],
         'audit.view' => ['audit.view', 'view_audit_logs'],
     ];
@@ -105,11 +105,12 @@ class MenuService
                         }
 
                         $permission = $item['permission'] ?? null;
-                        $hasMenuPermission = $this->hasPermissionSafely($user, $permission ?? '', $isSuperadmin);
-                        $hasAnyTabAllowed = ! empty($allowedTabs);
+                        $hasMenuPermission = empty($permission) || $this->hasPermissionSafely($user, $permission, $isSuperadmin);
+                        $hasTabs = ! empty($item['tabs']);
+                        $canShow = $isSuperadmin || ($hasMenuPermission && (! $hasTabs || ! empty($allowedTabs)));
 
-                        // Menu tampil bila pengguna boleh melihat menu atau minimal satu tabnya
-                        if ($hasMenuPermission || $hasAnyTabAllowed) {
+                        // Menu tampil bila pengguna memiliki izin menu dan minimal satu tab yang diizinkan (jika ada tab)
+                        if ($canShow) {
                             $itemCopy = $item;
                             $itemCopy['tabs'] = $allowedTabs;
                             $itemCopy['actions'] = $allowedActions;
@@ -253,7 +254,10 @@ class MenuService
                             }
                         }
 
-                        if ($hasPerm || ! empty($allowedTabs)) {
+                        $hasTabs = ! empty($item['tabs']);
+                        $canShow = $isSuperadmin || ($hasPerm && (! $hasTabs || ! empty($allowedTabs)));
+
+                        if ($canShow) {
                             $itemCopy = $item;
                             $itemCopy['tabs'] = $allowedTabs;
                             $itemCopy['actions'] = $allowedActions;

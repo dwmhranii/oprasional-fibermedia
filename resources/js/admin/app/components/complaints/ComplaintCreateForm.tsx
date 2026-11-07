@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   MessageSquare,
@@ -12,8 +12,13 @@ import {
   Loader2,
   FileText,
   CheckCircle,
+  CheckCircle2,
   HelpCircle,
+  Search,
+  X,
+  UserCheck,
 } from 'lucide-react';
+import { apiClient } from '../../lib/api';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
@@ -79,6 +84,129 @@ export const ComplaintCreateForm: React.FC = () => {
     const distData = availableDistricts.find((d) => d.name === newDistrict);
     const firstVill = distData?.villages[0] || '';
     setSelectedVillage(firstVill);
+  };
+
+  // Customer Search & Autocomplete States
+  const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null);
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [isSearchingCustomer, setIsSearchingCustomer] = useState(false);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const searchTimeoutRef = useRef<any>(null);
+
+  // Close search dropdown on click outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node) &&
+        inputRef.current &&
+        !inputRef.current.contains(event.target as Node)
+      ) {
+        setIsDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    };
+  }, []);
+
+  const handleNameInputChange = (val: string) => {
+    setCustomerName(val);
+    if (errors.customerName) {
+      setErrors((prev) => ({ ...prev, customerName: '' }));
+    }
+
+    if (selectedCustomer && selectedCustomer.name !== val) {
+      setSelectedCustomer(null);
+    }
+
+    const trimmed = val.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setIsDropdownOpen(false);
+      setIsSearchingCustomer(false);
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      return;
+    }
+
+    setIsSearchingCustomer(true);
+    setIsDropdownOpen(true);
+
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    searchTimeoutRef.current = setTimeout(async () => {
+      try {
+        const res = await apiClient.get<any>(`/customers?search=${encodeURIComponent(trimmed)}&per_page=6`);
+        const items = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+        setSearchResults(items);
+        setIsDropdownOpen(true);
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setIsSearchingCustomer(false);
+      }
+    }, 280);
+  };
+
+  const handleSelectCustomer = (cust: any) => {
+    setSelectedCustomer(cust);
+    setCustomerName(cust.name || '');
+
+    // Normalize phone number (digits only, e.g. 08xxx)
+    if (cust.phone) {
+      const cleanPhone = String(cust.phone).replace(/[^0-9]/g, '');
+      const normalizedPhone = cleanPhone.startsWith('62') ? '0' + cleanPhone.slice(2) : cleanPhone;
+      setCustomerPhone(normalizedPhone.slice(0, 14));
+    }
+
+    if (cust.customer_code) {
+      setCustomerCode(cust.customer_code);
+    }
+
+    if (cust.address) {
+      setCustomerAddress(cust.address);
+    }
+
+    // Match regional area (Malang Raya) from address / wilayah / ODP
+    const candidateText = `${cust.wilayah || ''} ${cust.address || ''} ${cust.odp_code || ''}`.toLowerCase();
+    for (const cityGroup of areaHierarchy) {
+      let matched = false;
+      for (const district of cityGroup.districts) {
+        if (candidateText.includes(district.name.toLowerCase())) {
+          setSelectedCity(cityGroup.city);
+          setSelectedDistrict(district.name);
+          const matchedVillage = district.villages.find((v) => candidateText.includes(v.toLowerCase()));
+          if (matchedVillage) {
+            setSelectedVillage(matchedVillage);
+          } else if (district.villages[0]) {
+            setSelectedVillage(district.villages[0]);
+          }
+          matched = true;
+          break;
+        }
+      }
+      if (matched) break;
+    }
+
+    // Clear validation errors for filled fields
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.customerName;
+      delete next.customerPhone;
+      delete next.customerAddress;
+      delete next.area;
+      return next;
+    });
+
+    setIsDropdownOpen(false);
+  };
+
+  const handleClearSelectedCustomer = () => {
+    setSelectedCustomer(null);
   };
 
   // Form states
@@ -196,10 +324,13 @@ export const ComplaintCreateForm: React.FC = () => {
 
     try {
       const res = await createMutation.mutateAsync({
+        customer_id: selectedCustomer?.id,
         customer_name: customerName.trim(),
         customer_phone: customerPhone.trim(),
         customer_code: customerCode.trim() || undefined,
         customer_address: customerAddress.trim(),
+        customer_lat: selectedCustomer?.latitude ? Number(selectedCustomer.latitude) : undefined,
+        customer_lng: selectedCustomer?.longitude ? Number(selectedCustomer.longitude) : undefined,
         area: selectedCity ? `${selectedDistrict} (${selectedCity})` : selectedDistrict,
         category,
         priority,
@@ -302,22 +433,156 @@ export const ComplaintCreateForm: React.FC = () => {
             </h2>
           </div>
 
+          {/* Selected Customer Confirmation Card */}
+          {selectedCustomer && (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl p-3.5 text-xs shadow-2xs">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <UserCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-800 dark:text-slate-100 text-sm">
+                      {selectedCustomer.name}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold px-2 py-0.5 bg-emerald-100/80 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 rounded">
+                      {selectedCustomer.customer_code}
+                    </span>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${
+                      selectedCustomer.status === 'active'
+                        ? 'bg-emerald-600 text-white'
+                        : selectedCustomer.status === 'suspended'
+                        ? 'bg-amber-500 text-white'
+                        : 'bg-rose-500 text-white'
+                    }`}>
+                      {selectedCustomer.status === 'active' ? 'Aktif' : selectedCustomer.status === 'suspended' ? 'Isolir' : 'Putus'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400 text-[11px] mt-1">
+                    <span>Paket: <strong className="text-slate-700 dark:text-slate-300">{selectedCustomer.package_name || selectedCustomer.package || 'Internet'}</strong></span>
+                    <span>&bull;</span>
+                    <span>ODP: <strong className="text-slate-700 dark:text-slate-300">{selectedCustomer.odp_code ? `${selectedCustomer.odp_code} (Port ${selectedCustomer.odp_port || '-'})` : 'Belum Terhubung'}</strong></span>
+                    <span>&bull;</span>
+                    <span>Telp: <strong className="text-slate-700 dark:text-slate-300">{selectedCustomer.phone}</strong></span>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleClearSelectedCustomer}
+                className="inline-flex items-center gap-1 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 text-[11px] font-medium transition-colors ml-auto sm:ml-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                Lepas Tautan Data
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div id="field-customer-name" className={`transition-all rounded-lg p-1 ${errors.customerName ? 'bg-red-50/50 dark:bg-red-950/20' : ''}`}>
-              <label className="block text-xs font-medium text-gray-700 dark:text-slate-300 mb-1">
-                Nama Pelanggan <span className="text-red-500">*</span>
-              </label>
-              <Input
-                value={customerName}
-                onChange={(e) => {
-                  setCustomerName(e.target.value);
-                  if (errors.customerName) {
-                    setErrors((prev) => ({ ...prev, customerName: '' }));
-                  }
-                }}
-                placeholder="Contoh: Pak Herman"
-                className={`text-xs ${errors.customerName ? 'border-red-500 ring-2 ring-red-400/40' : ''}`}
-              />
+            <div id="field-customer-name" className={`relative transition-all rounded-lg p-1 ${errors.customerName ? 'bg-red-50/50 dark:bg-red-950/20' : ''}`}>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-medium text-gray-700 dark:text-slate-300">
+                  Nama Pelanggan <span className="text-red-500">*</span>
+                </label>
+                <span className="text-[10px] text-indigo-600 dark:text-indigo-400 flex items-center gap-1 font-medium">
+                  <Search className="w-3 h-3" />
+                  Cari Otomatis dari Data Pelanggan
+                </span>
+              </div>
+              <div className="relative">
+                <Input
+                  ref={inputRef}
+                  value={customerName}
+                  onChange={(e) => handleNameInputChange(e.target.value)}
+                  onFocus={() => {
+                    if (searchResults.length > 0) setIsDropdownOpen(true);
+                  }}
+                  placeholder="Ketik nama untuk mencari... (Contoh: Annur / Pak Herman)"
+                  className={`text-xs pr-8 ${errors.customerName ? 'border-red-500 ring-2 ring-red-400/40' : ''}`}
+                />
+                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+                  {isSearchingCustomer ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                  ) : (
+                    <Search className="w-4 h-4" />
+                  )}
+                </div>
+              </div>
+
+              {/* Autocomplete Dropdown List */}
+              {isDropdownOpen && (
+                <div
+                  ref={dropdownRef}
+                  className="absolute left-1 right-1 top-full mt-1.5 z-50 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800"
+                >
+                  <div className="p-2 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between text-[11px] text-slate-500">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      {isSearchingCustomer
+                        ? 'Mencari di data pelanggan...'
+                        : searchResults.length > 0
+                        ? `Ditemukan ${searchResults.length} pelanggan yang cocok:`
+                        : 'Tidak ada data pelanggan yang cocok'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsDropdownOpen(false)}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {searchResults.length > 0 ? (
+                    searchResults.map((cust) => (
+                      <button
+                        key={cust.id}
+                        type="button"
+                        onClick={() => handleSelectCustomer(cust)}
+                        className="w-full text-left p-3 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30 transition-colors flex items-start gap-2.5 group cursor-pointer"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0 mt-0.5 text-xs font-bold">
+                          {cust.name ? cust.name.charAt(0).toUpperCase() : 'P'}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-bold text-slate-900 dark:text-slate-100 text-xs truncate group-hover:text-indigo-600 transition-colors">
+                              {cust.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold bg-indigo-50 dark:bg-indigo-950 px-1.5 py-0.5 rounded">
+                              {cust.customer_code}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            <span className="font-mono text-[10px]">{cust.phone || '-'}</span>
+                            <span>&bull;</span>
+                            <span className="truncate max-w-[200px]">{cust.address || 'Alamat tidak terdata'}</span>
+                          </div>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="text-[10px] text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+                              {cust.package_name || cust.package || 'Internet'}
+                            </span>
+                            {cust.odp_code && (
+                              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+                                {cust.odp_code} (Port {cust.odp_port || '-'})
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  ) : !isSearchingCustomer ? (
+                    <div className="p-4 text-center text-xs text-slate-500">
+                      <p className="font-medium text-slate-700 dark:text-slate-300">
+                        Tidak ditemukan data pelanggan dengan nama "{customerName}"
+                      </p>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Anda tetap dapat melanjutkan pembuatan tiket sebagai pelanggan baru/manual.
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
               {errors.customerName && (
                 <p className="text-[11px] text-red-600 mt-1 font-medium flex items-center gap-1">
                   <AlertCircle className="w-3.5 h-3.5" />

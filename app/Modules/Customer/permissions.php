@@ -9,7 +9,7 @@ return [
         'description' => 'Melihat data pelanggan dan detail teknis dasar.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'Collector'],
         'prerequisites' => [],
     ],
     [
@@ -20,7 +20,7 @@ return [
         'description' => 'Mendaftarkan pelanggan baru langsung ke dalam basis data.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => ['customers.view'],
     ],
     [
@@ -31,7 +31,7 @@ return [
         'description' => 'Memperbarui profil, paket langganan, dan alamat pelanggan.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => ['customers.view'],
     ],
     [
@@ -53,7 +53,7 @@ return [
         'description' => 'Mengunggah berkas Excel pelanggan massal.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => ['customers.view'],
     ],
     [
@@ -64,7 +64,7 @@ return [
         'description' => 'Mengunduh basis data pelanggan ke berkas Excel/CSV.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => ['customers.view'],
     ],
     [

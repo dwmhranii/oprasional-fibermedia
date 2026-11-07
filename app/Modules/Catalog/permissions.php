@@ -9,7 +9,7 @@ return [
         'description' => 'Melihat daftar paket internet pelanggan dan kode voucher promo.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'Sales'],
         'prerequisites' => [],
     ],
     [
@@ -20,7 +20,7 @@ return [
         'description' => 'Mengakses statistik pertumbuhan pelanggan dan rekapitulasi penjualan bulanan.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => [],
     ],
 ];

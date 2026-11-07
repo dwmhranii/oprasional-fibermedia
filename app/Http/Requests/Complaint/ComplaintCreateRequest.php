@@ -14,6 +14,7 @@ class ComplaintCreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'customer_id' => 'nullable|integer|exists:customers,id',
             'customer_name' => 'required|string|max:255',
             'customer_phone' => 'required|string|regex:/^[0-9]+$/|min:9|max:14',
             'customer_code' => 'nullable|string|max:50',

@@ -130,6 +130,7 @@ export const complaintService = {
     const hasAttachments = payload.attachments && payload.attachments.length > 0;
     if (hasAttachments) {
       const formData = new FormData();
+      if (payload.customer_id) formData.append('customer_id', String(payload.customer_id));
       formData.append('customer_name', payload.customer_name);
       formData.append('customer_phone', payload.customer_phone);
       if (payload.customer_code) formData.append('customer_code', payload.customer_code);

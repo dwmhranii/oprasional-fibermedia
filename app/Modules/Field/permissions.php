@@ -9,7 +9,7 @@ return [
         'description' => 'Izin masuk dan mengakses seluruh antarmuka PWA lapangan.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin', 'Teknisi', 'Sales'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'Teknisi', 'Sales', 'Collector', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => [],
     ],
 ];

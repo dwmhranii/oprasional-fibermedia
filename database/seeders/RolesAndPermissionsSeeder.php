@@ -163,10 +163,11 @@ class RolesAndPermissionsSeeder extends Seeder
             'attendance.self',
             'attendance.view',
             'attendance.manage',
+            'teams.view',
             'kpi.view',
             'kpi.manage',
+            'catalog.view',
             'reports.view',
-            'settings.manage',
             'pwa.access',
             // legacy
             'manage_customers',
@@ -176,7 +177,6 @@ class RolesAndPermissionsSeeder extends Seeder
             'view_dashboard',
             'view_sla',
             'view_analytics',
-            'manage_dispatch_settings',
         ];
 
         $roleAdminCs = Role::firstOrCreate(['name' => 'Admin/CS', 'guard_name' => 'web']);
@@ -188,7 +188,6 @@ class RolesAndPermissionsSeeder extends Seeder
         // 3. NOC / Dispatcher (Web Admin & Network)
         $nocPermissions = [
             'dashboard.view',
-            'customers.view',
             'complaints.view',
             'complaints.assign',
             'complaints.review',
@@ -198,12 +197,14 @@ class RolesAndPermissionsSeeder extends Seeder
             'network.approve',
             'incidents.view',
             'incidents.manage',
+            'bras.manage',
+            'connection.view',
             'attendance.self',
-            'kpi.view',
             'pwa.access',
             // legacy
             'manage_network',
-            'manage_dispatch_settings',
+            'view_dashboard',
+            'view_work_orders',
         ];
 
         $roleNocDispatcher = Role::firstOrCreate(['name' => 'NOC/Dispatcher', 'guard_name' => 'web']);
@@ -222,6 +223,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'submissions.create',
             'submissions.view_own',
             'submissions.update_own',
+            'catalog.view',
             'kpi.view_own',
             // legacy
             'create_submissions',
@@ -254,6 +256,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'pwa.access',
             'attendance.self',
             'customers.view',
+            'view_customers',
             'kpi.view_own',
         ]);
 

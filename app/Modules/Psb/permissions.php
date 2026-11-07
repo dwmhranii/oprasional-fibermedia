@@ -9,7 +9,7 @@ return [
         'description' => 'Melihat daftar seluruh pengajuan calon pelanggan.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => [],
     ],
     [
@@ -53,7 +53,7 @@ return [
         'description' => 'Menyetujui, menolak, atau memvalidasi berkas pengajuan calon pelanggan.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => ['submissions.view'],
     ],
     [
@@ -64,7 +64,7 @@ return [
         'description' => 'Mengakses antrean konfigurasi modem ONT dan provisioning sistem.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => [],
     ],
     [
@@ -75,7 +75,7 @@ return [
         'description' => 'Memantau pelaksanaan work orders dan status penugasan teknisi.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => [],
     ],
     [

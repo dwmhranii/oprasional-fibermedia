@@ -9,7 +9,7 @@ return [
         'description' => 'Melihat ringkasan metrik SLA, skor performa tim, dan rating pelanggan.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => [],
     ],
     [
@@ -20,7 +20,7 @@ return [
         'description' => 'Melihat pencapaian dan rekapitulasi poin performa kerja sendiri.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Teknisi', 'Sales'],
+        'default_roles' => ['Superadmin', 'Teknisi', 'Sales', 'Collector'],
         'prerequisites' => [],
     ],
     [
@@ -31,7 +31,7 @@ return [
         'description' => 'Mengubah bobot target performa bulanan dan ambang batas SLA.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => ['kpi.view'],
     ],
 ];

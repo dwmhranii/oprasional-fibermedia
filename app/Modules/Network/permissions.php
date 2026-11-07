@@ -9,7 +9,7 @@ return [
         'description' => 'Membuka peta sebaran OLT, ODC, ODP, dan jalur kabel fiber optik.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => [],
     ],
     [
@@ -20,7 +20,7 @@ return [
         'description' => 'Menambah, mengubah, dan menghapus node fisik jaringan serta impor KMZ.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => ['network.view'],
     ],
     [
@@ -42,7 +42,7 @@ return [
         'description' => 'Menyetujui atau menolak ODP baru dan perubahan jalur kabel dari teknisi.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => ['network.view'],
     ],
     [
@@ -53,7 +53,7 @@ return [
         'description' => 'Melihat daftar dan status insiden gangguan massal jaringan.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => ['network.view'],
     ],
     [
@@ -64,7 +64,7 @@ return [
         'description' => 'Membuat insiden massal, menggabungkan tiket, dan memulihkan status node.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => ['network.view', 'incidents.view'],
     ],
     [
@@ -75,7 +75,7 @@ return [
         'description' => 'Mengatur parameter koneksi API MikroTik BRAS dan ambang deteksi offline.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => ['network.view'],
     ],
     [
@@ -86,7 +86,7 @@ return [
         'description' => 'Melihat status online/offline sesi PPPoE pelanggan dari BRAS.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'NOC', 'NOC/Dispatcher'],
         'prerequisites' => ['network.view'],
     ],
 ];

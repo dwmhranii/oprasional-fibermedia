@@ -40,8 +40,12 @@ class ComplaintService
             }
             $data['attachments'] = $uploadedAttachments;
             $customer = null;
-            if (! empty($data['customer_code'])) {
+            if (! empty($data['customer_id'])) {
+                $customer = Customer::find($data['customer_id']);
+            } elseif (! empty($data['customer_code'])) {
                 $customer = Customer::where('customer_code', $data['customer_code'])->first();
+            } elseif (! empty($data['customer_phone'])) {
+                $customer = Customer::where('phone', $data['customer_phone'])->orWhere('phone_normalized', $data['customer_phone'])->first();
             }
 
             $complaint = Complaint::create([

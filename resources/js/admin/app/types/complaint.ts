@@ -247,6 +247,7 @@ export interface AvailableTechnician {
 
 // Payload Buat Tiket
 export interface ComplaintCreatePayload {
+  customer_id?: number;
   customer_name: string;
   customer_phone: string;
   customer_code?: string;

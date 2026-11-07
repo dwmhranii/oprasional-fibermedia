@@ -9,7 +9,7 @@ return [
         'description' => 'Melihat struktur organisasi tim lapangan teknisi dan sales.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
         'prerequisites' => [],
     ],
     [
