@@ -1,0 +1,11 @@
+{
+    "token": "133|g2rZEL39E8IRAgbOFApkAqw7AAPX6pTYzQvvdaSH098d42cb",
+    "user": {
+        "id": 14,
+        "name": "QA Officer",
+        "email": "qa@example.com",
+        "role": "qa",
+        "team_id": null,
+        "team_name": null
+    }
+}

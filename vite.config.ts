@@ -9,6 +9,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
+      injectRegister: null,
       registerType: 'autoUpdate',
       scope: '/pwa/',
       base: '/pwa/',
@@ -21,8 +22,9 @@ export default defineConfig({
         cacheId: 'fm-pwa',
         navigateFallback: '/pwa',
         navigateFallbackAllowlist: [/^\/pwa/],
+        globIgnores: ['**/index.html'],
       },
-      includeAssets: ['logo-fibermedia.png', 'sw-push.js'],
+      includeAssets: ['logo-fibermedia.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'sw-push.js'],
       manifest: {
         name: 'Fibermedia Field - Operasional Lapangan',
         short_name: 'Fibermedia',
@@ -34,17 +36,17 @@ export default defineConfig({
         scope: '/pwa/',
         icons: [
           {
-            src: '/logo-fibermedia.png',
+            src: '/pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: '/logo-fibermedia.png',
+            src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png'
           },
           {
-            src: '/logo-fibermedia.png',
+            src: '/pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any maskable'
@@ -69,11 +71,22 @@ export default defineConfig({
         field: path.resolve(__dirname, 'field.html'),
       },
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-query': ['@tanstack/react-query'],
-          'vendor-charts': ['recharts'],
-          'vendor-maps': ['leaflet', 'react-leaflet'],
+        manualChunks(id) {
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/react-router-dom/')) {
+            return 'vendor-react';
+          }
+          if (id.includes('node_modules/@tanstack/react-query')) {
+            return 'vendor-query';
+          }
+          if (id.includes('node_modules/lucide-react')) {
+            return 'vendor-icons';
+          }
+          if (id.includes('node_modules/recharts')) {
+            return 'vendor-charts';
+          }
+          if (id.includes('node_modules/leaflet') || id.includes('node_modules/react-leaflet')) {
+            return 'vendor-maps';
+          }
         },
       },
     },

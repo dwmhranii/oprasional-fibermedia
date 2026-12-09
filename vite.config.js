@@ -17,7 +17,7 @@ export default defineConfig({
         importScripts: ['/sw-push.js'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
-      includeAssets: ['logo-fibermedia.png', 'sw-push.js'],
+      includeAssets: ['logo-fibermedia.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'sw-push.js'],
       manifest: {
         name: 'Fibermedia Field - Operasional Lapangan',
         short_name: 'Fibermedia',
@@ -27,17 +27,17 @@ export default defineConfig({
         display: 'standalone',
         icons: [
           {
-            src: '/logo-fibermedia.png',
+            src: '/pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: '/logo-fibermedia.png',
+            src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png'
           },
           {
-            src: '/logo-fibermedia.png',
+            src: '/pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any maskable'

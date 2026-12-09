@@ -1,0 +1,237 @@
+{
+    "permissions": {
+        "source": 82,
+        "dest": 82,
+        "status": "OK"
+    },
+    "roles": {
+        "source": 10,
+        "dest": 10,
+        "status": "OK"
+    },
+    "users": {
+        "source": 14,
+        "dest": 14,
+        "status": "OK"
+    },
+    "model_has_roles": {
+        "source": 15,
+        "dest": 15,
+        "status": "OK"
+    },
+    "model_has_permissions": {
+        "source": 0,
+        "dest": 0,
+        "status": "EMPTY"
+    },
+    "role_has_permissions": {
+        "source": 245,
+        "dest": 245,
+        "status": "OK"
+    },
+    "teams": {
+        "source": 5,
+        "dest": 5,
+        "status": "OK"
+    },
+    "team_members": {
+        "source": 11,
+        "dest": 11,
+        "status": "OK"
+    },
+    "personal_access_tokens": {
+        "source": 11,
+        "dest": 11,
+        "status": "OK"
+    },
+    "devices": {
+        "source": 13,
+        "dest": 13,
+        "status": "OK"
+    },
+    "push_subscriptions": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "office_locations": {
+        "source": 4,
+        "dest": 4,
+        "status": "OK"
+    },
+    "holidays": {
+        "source": 7,
+        "dest": 7,
+        "status": "OK"
+    },
+    "packages": {
+        "source": 25,
+        "dest": 25,
+        "status": "OK"
+    },
+    "promo_codes": {
+        "source": 0,
+        "dest": 0,
+        "status": "EMPTY"
+    },
+    "pause_reasons": {
+        "source": 5,
+        "dest": 5,
+        "status": "OK"
+    },
+    "complaint_types": {
+        "source": 10,
+        "dest": 10,
+        "status": "OK"
+    },
+    "dispatch_settings": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "sla_settings": {
+        "source": 5,
+        "dest": 5,
+        "status": "OK"
+    },
+    "kpi_settings": {
+        "source": 3,
+        "dest": 3,
+        "status": "OK"
+    },
+    "team_assignment_settings": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "round_robin_pointers": {
+        "source": 2,
+        "dest": 2,
+        "status": "OK"
+    },
+    "olts": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "odcs": {
+        "source": 19,
+        "dest": 19,
+        "status": "OK"
+    },
+    "odps": {
+        "source": 139,
+        "dest": 139,
+        "status": "OK"
+    },
+    "network_cables": {
+        "source": 157,
+        "dest": 157,
+        "status": "OK"
+    },
+    "bras_devices": {
+        "source": 3,
+        "dest": 3,
+        "status": "OK"
+    },
+    "cable_tracks": {
+        "source": 2,
+        "dest": 2,
+        "status": "OK"
+    },
+    "network_status_logs": {
+        "source": 20,
+        "dest": 20,
+        "status": "OK"
+    },
+    "customers": {
+        "source": 1573,
+        "dest": 1573,
+        "status": "OK"
+    },
+    "submissions": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "submission_documents": {
+        "source": 2,
+        "dest": 2,
+        "status": "OK"
+    },
+    "submission_document_reviews": {
+        "source": 2,
+        "dest": 2,
+        "status": "OK"
+    },
+    "complaint_ticket_counters": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "complaints": {
+        "source": 2,
+        "dest": 2,
+        "status": "OK"
+    },
+    "complaint_assignments": {
+        "source": 7,
+        "dest": 7,
+        "status": "OK"
+    },
+    "complaint_logs": {
+        "source": 5,
+        "dest": 5,
+        "status": "OK"
+    },
+    "provisionings": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "tasks": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "task_assignments": {
+        "source": 1,
+        "dest": 1,
+        "status": "OK"
+    },
+    "task_checklist_items": {
+        "source": 5,
+        "dest": 5,
+        "status": "OK"
+    },
+    "ticket_events": {
+        "source": 13,
+        "dest": 13,
+        "status": "OK"
+    },
+    "assignment_logs": {
+        "source": 13,
+        "dest": 13,
+        "status": "OK"
+    },
+    "media": {
+        "source": 12,
+        "dest": 12,
+        "status": "OK"
+    },
+    "daily_attendances": {
+        "source": 6,
+        "dest": 6,
+        "status": "OK"
+    },
+    "notifications": {
+        "source": 3,
+        "dest": 3,
+        "status": "OK"
+    },
+    "activity_log": {
+        "source": 1965,
+        "dest": 1965,
+        "status": "OK"
+    }
+}

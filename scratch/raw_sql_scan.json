@@ -1,0 +1,704 @@
+[
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 48,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 49,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($s, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 50,
+        "pattern": "LIKE",
+        "content": "$q->where('customer_code', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 51,
+        "pattern": "LIKE",
+        "content": "->orWhere('name', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 52,
+        "pattern": "LIKE",
+        "content": "->orWhere('phone', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 53,
+        "pattern": "LIKE",
+        "content": "->orWhere('username', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 54,
+        "pattern": "LIKE",
+        "content": "->orWhere('address', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 55,
+        "pattern": "LIKE",
+        "content": "->orWhereHas('odp', function ($oq) use ($s, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Exports\/CustomersExport.php",
+        "line": 56,
+        "pattern": "LIKE",
+        "content": "$oq->where('code', $likeOp, \"%{$s}%\")->orWhere('name', $likeOp, \"%{$s}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 103,
+        "pattern": "DB::raw",
+        "content": "DB::raw('COUNT(DISTINCT s.id) as total_submissions'),"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 104,
+        "pattern": "DB::raw",
+        "content": "DB::raw(\"COUNT(DISTINCT CASE WHEN s.status IN ('{$approvedStatus}', '{$completedStatus}') THEN s.id END) as total_validated\"),"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 105,
+        "pattern": "DB::raw",
+        "content": "DB::raw(\"COUNT(DISTINCT CASE WHEN p.status = '{$provSuccess}' THEN s.id END) as total_provisioned\"),"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 106,
+        "pattern": "DB::raw",
+        "content": "DB::raw('COUNT(DISTINCT CASE WHEN t.id IS NOT NULL THEN s.id END) as total_task_assigned'),"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 107,
+        "pattern": "DB::raw",
+        "content": "DB::raw(\"COUNT(DISTINCT CASE WHEN t.status = '{$taskCompleted}' THEN s.id END) as total_installed\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 164,
+        "pattern": "DB::raw",
+        "content": "DB::raw('COUNT(DISTINCT s.id) as total_submissions'),"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 165,
+        "pattern": "DB::raw",
+        "content": "DB::raw(\"COUNT(DISTINCT CASE WHEN p.status = '{$provSuccess}' THEN s.id END) as successful_provisionings\"),"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 166,
+        "pattern": "DB::raw",
+        "content": "DB::raw(\"COUNT(DISTINCT CASE WHEN t.status = '{$taskCompleted}' THEN s.id END) as completed_installations\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AnalyticsController.php",
+        "line": 198,
+        "pattern": "DB::raw",
+        "content": "->select(DB::raw('DATE(created_at) as date'), DB::raw('COUNT(id) as total'))"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AuditLogController.php",
+        "line": 34,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AuditLogController.php",
+        "line": 35,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AuditLogController.php",
+        "line": 36,
+        "pattern": "LIKE",
+        "content": "$q->where('description', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/AuditLogController.php",
+        "line": 37,
+        "pattern": "LIKE",
+        "content": "->orWhere('log_name', $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CableTrackController.php",
+        "line": 26,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CableTrackController.php",
+        "line": 27,
+        "pattern": "LIKE",
+        "content": "$query->where('name', $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/ComplaintController.php",
+        "line": 70,
+        "pattern": "selectRaw",
+        "content": "->selectRaw('AVG(TIMESTAMPDIFF(HOUR, created_at, resolved_at)) as avg_hours')"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 224,
+        "pattern": "LIKE",
+        "content": "$likeOp = $isPgsql ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 226,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($s, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 227,
+        "pattern": "LIKE",
+        "content": "$q->where('customer_code', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 228,
+        "pattern": "LIKE",
+        "content": "->orWhere('name', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 229,
+        "pattern": "LIKE",
+        "content": "->orWhere('phone', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 230,
+        "pattern": "LIKE",
+        "content": "->orWhere('phone_normalized', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 231,
+        "pattern": "LIKE",
+        "content": "->orWhere('username', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 232,
+        "pattern": "LIKE",
+        "content": "->orWhere('address', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 233,
+        "pattern": "LIKE",
+        "content": "->orWhereHas('odp', function ($oq) use ($s, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 234,
+        "pattern": "LIKE",
+        "content": "$oq->where('code', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/CustomerController.php",
+        "line": 235,
+        "pattern": "LIKE",
+        "content": "->orWhere('name', $likeOp, \"%{$s}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdcController.php",
+        "line": 29,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdcController.php",
+        "line": 30,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($s, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdcController.php",
+        "line": 31,
+        "pattern": "LIKE",
+        "content": "$q->where('code', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdcController.php",
+        "line": 32,
+        "pattern": "LIKE",
+        "content": "->orWhere('name', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdcController.php",
+        "line": 33,
+        "pattern": "LIKE",
+        "content": "->orWhere('address', $likeOp, \"%{$s}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdpController.php",
+        "line": 37,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdpController.php",
+        "line": 38,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($s, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdpController.php",
+        "line": 39,
+        "pattern": "LIKE",
+        "content": "$q->where('code', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdpController.php",
+        "line": 40,
+        "pattern": "LIKE",
+        "content": "->orWhere('name', $likeOp, \"%{$s}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/OdpController.php",
+        "line": 41,
+        "pattern": "LIKE",
+        "content": "->orWhere('address', $likeOp, \"%{$s}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/PromoCodeController.php",
+        "line": 26,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/PromoCodeController.php",
+        "line": 27,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/PromoCodeController.php",
+        "line": 28,
+        "pattern": "LIKE",
+        "content": "$q->where('code', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Admin\/PromoCodeController.php",
+        "line": 29,
+        "pattern": "LIKE",
+        "content": "->orWhere('name', $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/DeviceController.php",
+        "line": 96,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/DeviceController.php",
+        "line": 97,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/DeviceController.php",
+        "line": 98,
+        "pattern": "LIKE",
+        "content": "$q->where('label', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/DeviceController.php",
+        "line": 99,
+        "pattern": "LIKE",
+        "content": "->orWhere('device_uuid', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/DeviceController.php",
+        "line": 100,
+        "pattern": "LIKE",
+        "content": "->orWhereHas('user', function ($uq) use ($search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/DeviceController.php",
+        "line": 101,
+        "pattern": "LIKE",
+        "content": "$uq->where('name', $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/NetworkApiController.php",
+        "line": 338,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/NetworkApiController.php",
+        "line": 339,
+        "pattern": "LIKE",
+        "content": "$query->where(fn ($q) => $q->where('code', $likeOp, \"%{$s}%\")->orWhere('name', $likeOp, \"%{$s}%\"));"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/NetworkApiController.php",
+        "line": 410,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Api\/NetworkApiController.php",
+        "line": 411,
+        "pattern": "LIKE",
+        "content": "$query->where(fn ($q) => $q->where('code', $likeOp, \"%{$s}%\")->orWhere('name', $likeOp, \"%{$s}%\"));"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 65,
+        "pattern": "LIKE",
+        "content": "$query->where('email', 'like', $loginInput.'@%')"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 66,
+        "pattern": "LIKE",
+        "content": "->orWhere('email', 'like', $cleanDotInput.'@%')"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 67,
+        "pattern": "whereRaw",
+        "content": "->orWhereRaw(\"LOWER(REPLACE(name, ' ', '')) = ?\", [$cleanNameInput]);"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 74,
+        "pattern": "LIKE",
+        "content": "$query->where('email', 'like', $loginInput.'%')"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 75,
+        "pattern": "LIKE",
+        "content": "->orWhere('email', 'like', $cleanDotInput.'%')"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 76,
+        "pattern": "LIKE",
+        "content": "->orWhere('name', 'like', $loginInput.'%')"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 77,
+        "pattern": "whereRaw",
+        "content": "->orWhereRaw(\"LOWER(REPLACE(name, ' ', '')) LIKE ?\", [$cleanNameInput.'%']);"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 77,
+        "pattern": "LIKE",
+        "content": "->orWhereRaw(\"LOWER(REPLACE(name, ' ', '')) LIKE ?\", [$cleanNameInput.'%']);"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 80,
+        "pattern": "whereRaw",
+        "content": "$query->orWhereRaw(\"LOWER(REPLACE(REPLACE(REPLACE(name, ' ', ''), '-', ''), '_', '')) LIKE ?\", [$alphanumericInput.'%'])"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 80,
+        "pattern": "LIKE",
+        "content": "$query->orWhereRaw(\"LOWER(REPLACE(REPLACE(REPLACE(name, ' ', ''), '-', ''), '_', '')) LIKE ?\", [$alphanumericInput.'%'])"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 81,
+        "pattern": "whereRaw",
+        "content": "->orWhereRaw(\"LOWER(REPLACE(REPLACE(REPLACE(email, '.', ''), '-', ''), '_', '')) LIKE ?\", [$alphanumericInput.'%']);"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/AuthController.php",
+        "line": 81,
+        "pattern": "LIKE",
+        "content": "->orWhereRaw(\"LOWER(REPLACE(REPLACE(REPLACE(email, '.', ''), '-', ''), '_', '')) LIKE ?\", [$alphanumericInput.'%']);"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/ComplaintTypeController.php",
+        "line": 29,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/ComplaintTypeController.php",
+        "line": 30,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/ComplaintTypeController.php",
+        "line": 31,
+        "pattern": "LIKE",
+        "content": "$q->where('name', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/ComplaintTypeController.php",
+        "line": 32,
+        "pattern": "LIKE",
+        "content": "->orWhere('description', $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/RoleController.php",
+        "line": 50,
+        "pattern": "DB::raw",
+        "content": "->select('role_id', DB::raw('count(*) as count'))"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/SlaSettingController.php",
+        "line": 17,
+        "pattern": "orderByRaw",
+        "content": "$settings = SlaSetting::orderByRaw(\"CASE priority WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 WHEN 'low' THEN 4 WHEN 'psb' THEN 5 ELSE 6 END\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/UserController.php",
+        "line": 324,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/UserController.php",
+        "line": 325,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/UserController.php",
+        "line": 326,
+        "pattern": "LIKE",
+        "content": "$q->where('description', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Controllers\/Superadmin\/UserController.php",
+        "line": 327,
+        "pattern": "LIKE",
+        "content": "->orWhere('log_name', $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Requests\/Task\/AssignTaskRequest.php",
+        "line": 19,
+        "pattern": "DATE_FORMAT",
+        "content": "'scheduled_start' => 'required|date_format:H:i',"
+    },
+    {
+        "file": "scratch\/..\/app\/Http\/Requests\/Task\/AssignTaskRequest.php",
+        "line": 20,
+        "pattern": "DATE_FORMAT",
+        "content": "'scheduled_end' => 'required|date_format:H:i|after:scheduled_start',"
+    },
+    {
+        "file": "scratch\/..\/app\/Imports\/CustomersImport.php",
+        "line": 216,
+        "pattern": "whereRaw",
+        "content": "$matchedPkg = Package::whereRaw('LOWER(TRIM(name)) = ?', [$key])"
+    },
+    {
+        "file": "scratch\/..\/app\/Imports\/CustomersImport.php",
+        "line": 217,
+        "pattern": "whereRaw",
+        "content": "->orWhereRaw('LOWER(TRIM(code)) = ?', [$key])"
+    },
+    {
+        "file": "scratch\/..\/app\/Models\/Complaint.php",
+        "line": 337,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Models\/Complaint.php",
+        "line": 338,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Models\/Complaint.php",
+        "line": 339,
+        "pattern": "LIKE",
+        "content": "$q->where('ticket_number', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Models\/Complaint.php",
+        "line": 340,
+        "pattern": "LIKE",
+        "content": "->orWhere('customer_name', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Models\/Complaint.php",
+        "line": 341,
+        "pattern": "LIKE",
+        "content": "->orWhere('customer_phone', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Models\/Complaint.php",
+        "line": 342,
+        "pattern": "LIKE",
+        "content": "->orWhere('customer_code', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Models\/Complaint.php",
+        "line": 343,
+        "pattern": "LIKE",
+        "content": "->orWhere('subject', $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Customer\/Services\/CustomerService.php",
+        "line": 30,
+        "pattern": "LIKE",
+        "content": "$likeOp = \\Illuminate\\Support\\Facades\\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Customer\/Services\/CustomerService.php",
+        "line": 31,
+        "pattern": "LIKE",
+        "content": "$query->where(function ($q) use ($search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Customer\/Services\/CustomerService.php",
+        "line": 32,
+        "pattern": "LIKE",
+        "content": "$q->where('name', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Customer\/Services\/CustomerService.php",
+        "line": 33,
+        "pattern": "LIKE",
+        "content": "->orWhere('customer_code', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Customer\/Services\/CustomerService.php",
+        "line": 34,
+        "pattern": "LIKE",
+        "content": "->orWhere('phone', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Customer\/Services\/CustomerService.php",
+        "line": 35,
+        "pattern": "LIKE",
+        "content": "->orWhere('address', $likeOp, \"%{$search}%\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Customer\/Services\/CustomerService.php",
+        "line": 36,
+        "pattern": "LIKE",
+        "content": "->orWhere('odp_code', $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Customer\/Services\/DuplicateCheckService.php",
+        "line": 264,
+        "pattern": "LIKE",
+        "content": "$existingAddressCustomer = Customer::where('address', 'like', '%'.$address.'%')->first();"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Kpi\/Services\/KpiService.php",
+        "line": 1018,
+        "pattern": "whereRaw",
+        "content": "$mediaQuery->whereRaw('ABS(strftime(\"%s\", received_at) - strftime(\"%s\", captured_at)) > 7200');"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Kpi\/Services\/KpiService.php",
+        "line": 1020,
+        "pattern": "whereRaw",
+        "content": "$mediaQuery->whereRaw('ABS(EXTRACT(EPOCH FROM (received_at - captured_at))) > 7200');"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Kpi\/Services\/KpiService.php",
+        "line": 1022,
+        "pattern": "whereRaw",
+        "content": "$mediaQuery->whereRaw('ABS(TIMESTAMPDIFF(SECOND, captured_at, received_at)) > 7200');"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Network\/Services\/AffectedCustomersResolver.php",
+        "line": 30,
+        "pattern": "DB::raw",
+        "content": "->whereNotIn(DB::raw('LOWER(status)'), ['terminated', 'berhenti'])"
+    },
+    {
+        "file": "scratch\/..\/app\/Modules\/Network\/Services\/AffectedCustomersResolver.php",
+        "line": 148,
+        "pattern": "whereRaw",
+        "content": "$q->whereRaw('1 = 0');"
+    },
+    {
+        "file": "scratch\/..\/app\/Services\/DashboardService.php",
+        "line": 186,
+        "pattern": "selectRaw",
+        "content": "$raw = Complaint::selectRaw(\""
+    },
+    {
+        "file": "scratch\/..\/app\/Services\/DashboardService.php",
+        "line": 208,
+        "pattern": "selectRaw",
+        "content": "$taskRaw = Task::selectRaw(\""
+    },
+    {
+        "file": "scratch\/..\/app\/Services\/DashboardService.php",
+        "line": 230,
+        "pattern": "selectRaw",
+        "content": "$raw = Customer::selectRaw(\""
+    },
+    {
+        "file": "scratch\/..\/app\/Services\/DashboardService.php",
+        "line": 678,
+        "pattern": "selectRaw",
+        "content": "->selectRaw('DATE(created_at) as date, COUNT(*) as count')"
+    },
+    {
+        "file": "scratch\/..\/app\/Services\/DashboardService.php",
+        "line": 692,
+        "pattern": "selectRaw",
+        "content": "->selectRaw(\"DATE(resolved_at) as date, COUNT(*) as count, AVG({$diffMinutesExpr}) as avg_minutes\")"
+    },
+    {
+        "file": "scratch\/..\/app\/Traits\/Filterable.php",
+        "line": 18,
+        "pattern": "LIKE",
+        "content": "$likeOp = $query->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';"
+    },
+    {
+        "file": "scratch\/..\/app\/Traits\/Filterable.php",
+        "line": 19,
+        "pattern": "LIKE",
+        "content": "$query->where(function (Builder $q) use ($search, $searchableColumns, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Traits\/Filterable.php",
+        "line": 24,
+        "pattern": "LIKE",
+        "content": "$q->orWhereHas($relation, function (Builder $sq) use ($relationColumn, $search, $likeOp) {"
+    },
+    {
+        "file": "scratch\/..\/app\/Traits\/Filterable.php",
+        "line": 26,
+        "pattern": "LIKE",
+        "content": "$sq->where($relationColumn, $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Traits\/Filterable.php",
+        "line": 29,
+        "pattern": "LIKE",
+        "content": "$q->orWhere($this->getTable().'.'.$column, $likeOp, \"%{$search}%\");"
+    },
+    {
+        "file": "scratch\/..\/app\/Utils\/IdentifierGenerator.php",
+        "line": 64,
+        "pattern": "LIKE",
+        "content": "$count = \\App\\Models\\Incident::where('code', 'like', \"INC-{$yearMonth}-%\")->count() + 1;"
+    }
+]
