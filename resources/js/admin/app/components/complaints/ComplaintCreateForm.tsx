@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   MessageSquare,
   User,
@@ -28,6 +29,9 @@ import { MALANG_REGIONS_HIERARCHY } from '../../data/malangRegions';
 import { ComplaintDuplicateAlert } from './ComplaintDuplicateAlert';
 import { ComplaintAssignModal } from './ComplaintAssignModal';
 import { ComplaintAssignSuccessModal } from './ComplaintAssignSuccessModal';
+import { CustomerMap } from '../maps/CustomerMap';
+import { parseGoogleMapsCoordinates, isValidLatLng } from '../../../../shared/utils/googleMapsParser';
+import { MESSAGES } from '../../../../shared/i18n/id';
 import type { Complaint, ComplaintCategory, ComplaintPriority } from '../../types/complaint';
 
 // Pemetaan urutan kolom form untuk scroll-to-error & fokus otomatis
@@ -36,6 +40,7 @@ const FIELD_ORDER: Array<{ key: string; id: string; label: string }> = [
   { key: 'customerPhone', id: 'field-customer-phone', label: 'Nomor WhatsApp Pelapor' },
   { key: 'area', id: 'field-area', label: 'Wilayah Operasional (Malang Raya)' },
   { key: 'customerAddress', id: 'field-customer-address', label: 'Alamat Lengkap Lokasi' },
+  { key: 'customerCoords', id: 'field-customer-coords', label: 'Titik Lokasi & Maps Pelanggan' },
   { key: 'subject', id: 'field-subject', label: 'Subjek Pengaduan' },
   { key: 'description', id: 'field-description', label: 'Deskripsi Kendala' },
   { key: 'attachments', id: 'field-attachments', label: 'Lampiran Screenshot / Foto Bukti' },
@@ -53,9 +58,176 @@ const CATEGORIES: { value: ComplaintCategory; label: string; isBilling?: boolean
   { value: 'other', label: 'Kendala Lainnya' },
 ];
 
+export interface MatchedRegion {
+  city: string;
+  district: string;
+  village: string;
+}
+
+/**
+ * Mencocokkan teks alamat/wilayah/ODP pelanggan dengan hierarki wilayah Malang Raya secara cerdas:
+ * 1. Awalan kode ODP (BLW -> Bululawang, KPJ -> Kepanjen, dll)
+ * 2. Nama Desa/Kelurahan (misal: Lumbangsari -> Bululawang, Kab. Malang)
+ * 3. Nama Kecamatan (misal: Bululawang, Klojen, Lowokwaru)
+ * 4. Nama Kota/Kabupaten
+ */
+export const matchMalangRegion = (
+  cust: any,
+  hierarchy: typeof MALANG_REGIONS_HIERARCHY
+): MatchedRegion | null => {
+  if (!cust) return null;
+
+  const searchPieces: string[] = [
+    cust.wilayah || '',
+    cust.address || '',
+    cust.name || '',
+    cust.odp_code || '',
+    cust.odp?.code || '',
+    cust.odp?.name || '',
+    cust.odp?.address || '',
+  ];
+  const fullText = searchPieces.join(' ').toLowerCase();
+
+  // 1. Awalan ODP Code
+  const odpPrefixToDistrict: Record<string, string> = {
+    blw: 'Bululawang',
+    kpj: 'Kepanjen',
+    sgs: 'Singosari',
+    lwg: 'Lawang',
+    dau: 'Dau',
+    pks: 'Pakis',
+    krp: 'Karangploso',
+    tgo: 'Karangploso',
+    pjn: 'Pujon',
+    trn: 'Turen',
+    wgr: 'Wagir',
+    klj: 'Klojen',
+    blm: 'Blimbing',
+    lkw: 'Lowokwaru',
+    skn: 'Sukun',
+    kdk: 'Kedungkandang',
+  };
+
+  const odpCode = (cust.odp_code || cust.odp?.code || '').toLowerCase();
+  for (const [prefix, distName] of Object.entries(odpPrefixToDistrict)) {
+    if (odpCode.includes(prefix)) {
+      for (const cityGroup of hierarchy) {
+        const foundDist = cityGroup.districts.find(
+          (d) => d.name.toLowerCase() === distName.toLowerCase()
+        );
+        if (foundDist) {
+          const foundVillage =
+            foundDist.villages.find((v) => fullText.includes(v.toLowerCase())) ||
+            foundDist.villages[0] ||
+            '';
+          return {
+            city: cityGroup.city,
+            district: foundDist.name,
+            village: foundVillage,
+          };
+        }
+      }
+    }
+  }
+
+  // 2. Pencocokan Nama Desa/Kelurahan (Prioritas urutan nama terpanjang)
+  for (const cityGroup of hierarchy) {
+    for (const district of cityGroup.districts) {
+      const sortedVillages = [...district.villages].sort((a, b) => b.length - a.length);
+      for (const v of sortedVillages) {
+        const vLower = v.toLowerCase();
+        // Minimal 4 huruf untuk menghindari pencocokan parsial yang keliru
+        if (vLower.length >= 4 && fullText.includes(vLower)) {
+          return {
+            city: cityGroup.city,
+            district: district.name,
+            village: v,
+          };
+        }
+      }
+    }
+  }
+
+  // 3. Pencocokan Nama Kecamatan
+  for (const cityGroup of hierarchy) {
+    for (const district of cityGroup.districts) {
+      if (fullText.includes(district.name.toLowerCase())) {
+        const foundVillage =
+          district.villages.find((v) => fullText.includes(v.toLowerCase())) ||
+          district.villages[0] ||
+          '';
+        return {
+          city: cityGroup.city,
+          district: district.name,
+          village: foundVillage,
+        };
+      }
+    }
+  }
+
+  // 4. Pencocokan Nama Kota/Kabupaten
+  for (const cityGroup of hierarchy) {
+    if (fullText.includes(cityGroup.city.toLowerCase())) {
+      const defaultDist = cityGroup.districts[0];
+      return {
+        city: cityGroup.city,
+        district: defaultDist?.name || '',
+        village: defaultDist?.villages[0] || '',
+      };
+    }
+  }
+
+  return null;
+};
+
 export const ComplaintCreateForm: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { data: areaHierarchy = MALANG_REGIONS_HIERARCHY } = useAreaHierarchy();
+
+  // Form states utama
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerCode, setCustomerCode] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
+  const [addressNote, setAddressNote] = useState('');
+  const [mapsSharelockInput, setMapsSharelockInput] = useState('');
+  const [customerLat, setCustomerLat] = useState<string>('');
+  const [customerLng, setCustomerLng] = useState<string>('');
+  const [category, setCategory] = useState<ComplaintCategory>('no_signal');
+  const [selectedTypeId, setSelectedTypeId] = useState<number | null>(null);
+  const [priority, setPriority] = useState<ComplaintPriority>('medium');
+  const [subject, setSubject] = useState('');
+  const [description, setDescription] = useState('');
+  const [whatsappMessage, setWhatsappMessage] = useState('');
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // Dynamic Complaint Types & SLA Durations dari master pengaturan superadmin
+  const { data: dbComplaintTypes } = useQuery({
+    queryKey: ['complaint-types-options'],
+    queryFn: async () => {
+      const res = await apiClient.get<any>('/complaint-types?active_only=1');
+      return Array.isArray(res) ? res : (res?.data || []);
+    },
+  });
+
+  const { data: dbSlaSettings } = useQuery({
+    queryKey: ['sla-settings-options'],
+    queryFn: async () => {
+      const res = await apiClient.get<any>('/sla-settings');
+      return Array.isArray(res) ? res : (res?.data || []);
+    },
+  });
+
+  const getSlaHours = (p: string) => {
+    const found = (dbSlaSettings || []).find((s: any) => s.priority === p);
+    if (found) return `${found.resolution_hours} Jam`;
+    if (p === 'critical') return '3 Jam';
+    if (p === 'high') return '6 Jam';
+    if (p === 'low') return '48 Jam';
+    return '24 Jam';
+  };
 
   // Cascading Area States (Kota/Kab Malang -> Kecamatan -> Kelurahan/Desa)
   const defaultCity = areaHierarchy[0]?.city || 'Kota Malang';
@@ -88,6 +260,27 @@ export const ComplaintCreateForm: React.FC = () => {
 
   // Customer Search & Autocomplete States
   const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null);
+
+  // Alamat lengkap gabungan (Alamat master dari DB + catatan tambahan oleh admin)
+  const computedCustomerAddress = selectedCustomer
+    ? (selectedCustomer.address
+        ? (addressNote.trim()
+            ? `${selectedCustomer.address.trim()}, ${addressNote.trim()}`
+            : selectedCustomer.address.trim())
+        : addressNote.trim())
+    : customerAddress.trim();
+
+  // Otomatis sinkronisasi wilayah operasional saat data pelanggan dipilih atau hierarki termuat
+  useEffect(() => {
+    if (selectedCustomer && Array.isArray(areaHierarchy) && areaHierarchy.length > 0) {
+      const matched = matchMalangRegion(selectedCustomer, areaHierarchy);
+      if (matched) {
+        setSelectedCity(matched.city);
+        setSelectedDistrict(matched.district);
+        setSelectedVillage(matched.village);
+      }
+    }
+  }, [selectedCustomer, areaHierarchy]);
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearchingCustomer, setIsSearchingCustomer] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -155,6 +348,8 @@ export const ComplaintCreateForm: React.FC = () => {
   const handleSelectCustomer = (cust: any) => {
     setSelectedCustomer(cust);
     setCustomerName(cust.name || '');
+    setAddressNote('');
+    setCustomerAddress(cust.address || '');
 
     // Normalize phone number (digits only, e.g. 08xxx)
     if (cust.phone) {
@@ -167,29 +362,20 @@ export const ComplaintCreateForm: React.FC = () => {
       setCustomerCode(cust.customer_code);
     }
 
-    if (cust.address) {
-      setCustomerAddress(cust.address);
+    const custLat = Number(cust.latitude || cust.lat || 0);
+    const custLng = Number(cust.longitude || cust.lng || 0);
+    if (isValidLatLng(custLat, custLng)) {
+      setCustomerLat(String(custLat));
+      setCustomerLng(String(custLng));
+      setMapsSharelockInput(`https://maps.google.com/?q=${custLat},${custLng}`);
     }
 
-    // Match regional area (Malang Raya) from address / wilayah / ODP
-    const candidateText = `${cust.wilayah || ''} ${cust.address || ''} ${cust.odp_code || ''}`.toLowerCase();
-    for (const cityGroup of areaHierarchy) {
-      let matched = false;
-      for (const district of cityGroup.districts) {
-        if (candidateText.includes(district.name.toLowerCase())) {
-          setSelectedCity(cityGroup.city);
-          setSelectedDistrict(district.name);
-          const matchedVillage = district.villages.find((v) => candidateText.includes(v.toLowerCase()));
-          if (matchedVillage) {
-            setSelectedVillage(matchedVillage);
-          } else if (district.villages[0]) {
-            setSelectedVillage(district.villages[0]);
-          }
-          matched = true;
-          break;
-        }
-      }
-      if (matched) break;
+    // Pencocokan wilayah Malang Raya secara otomatis & cerdas
+    const matchedRegion = matchMalangRegion(cust, areaHierarchy);
+    if (matchedRegion) {
+      setSelectedCity(matchedRegion.city);
+      setSelectedDistrict(matchedRegion.district);
+      setSelectedVillage(matchedRegion.village);
     }
 
     // Clear validation errors for filled fields
@@ -198,6 +384,9 @@ export const ComplaintCreateForm: React.FC = () => {
       delete next.customerName;
       delete next.customerPhone;
       delete next.customerAddress;
+      if (isValidLatLng(custLat, custLng)) {
+        delete next.customerCoords;
+      }
       delete next.area;
       return next;
     });
@@ -205,22 +394,28 @@ export const ComplaintCreateForm: React.FC = () => {
     setIsDropdownOpen(false);
   };
 
+  // Auto-load customer dari query params (misal: /complaints/new?customer_id=1526 atau ?customer_code=FMP-...)
+  useEffect(() => {
+    const custId = searchParams.get('customer_id');
+    const custCode = searchParams.get('customer_code');
+    if (custId) {
+      apiClient.get<any>(`/customers/${custId}`).then((res) => {
+        const c = res.data || res;
+        if (c && c.name) handleSelectCustomer(c);
+      }).catch(() => {});
+    } else if (custCode) {
+      apiClient.get<any>(`/customers?search=${encodeURIComponent(custCode)}&per_page=1`).then((res) => {
+        const items = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+        if (items.length > 0) handleSelectCustomer(items[0]);
+      }).catch(() => {});
+    }
+  }, [searchParams]);
+
   const handleClearSelectedCustomer = () => {
     setSelectedCustomer(null);
+    setCustomerAddress(computedCustomerAddress);
+    setAddressNote('');
   };
-
-  // Form states
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [customerCode, setCustomerCode] = useState('');
-  const [customerAddress, setCustomerAddress] = useState('');
-  const [category, setCategory] = useState<ComplaintCategory>('no_signal');
-  const [priority, setPriority] = useState<ComplaintPriority>('medium');
-  const [subject, setSubject] = useState('');
-  const [description, setDescription] = useState('');
-  const [whatsappMessage, setWhatsappMessage] = useState('');
-  const [attachments, setAttachments] = useState<File[]>([]);
-  const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Modal assignment popup states
   const [createdComplaint, setCreatedComplaint] = useState<Complaint | null>(null);
@@ -236,6 +431,20 @@ export const ComplaintCreateForm: React.FC = () => {
     debouncedPhone.length >= 9 ? debouncedPhone : undefined,
     debouncedCode.length >= 3 ? debouncedCode : undefined
   );
+
+  const activeDuplicates = React.useMemo(() => {
+    const list = (duplicateData as any)?.active_complaints;
+    if (Array.isArray(list) && list.length > 0) return list;
+    const single = (duplicateData as any)?.existing_ticket;
+    return single ? [single] : [];
+  }, [duplicateData]);
+
+  const hasActiveDuplicate = Boolean(duplicateData?.has_duplicate && activeDuplicates.length > 0);
+  const [duplicateBlockPopup, setDuplicateBlockPopup] = useState<{
+    message: string;
+    ticketId?: number;
+    ticketNumber?: string;
+  } | null>(null);
 
   const createMutation = useCreateComplaint();
 
@@ -273,7 +482,12 @@ export const ComplaintCreateForm: React.FC = () => {
       errs.customerPhone = 'Nomor WhatsApp maksimal 14 digit';
     }
     if (!selectedDistrict) errs.area = 'Kecamatan wilayah operasional wajib dipilih';
-    if (!customerAddress.trim()) errs.customerAddress = 'Alamat lengkap lokasi wajib diisi';
+    if (!computedCustomerAddress.trim()) errs.customerAddress = 'Alamat lengkap lokasi wajib diisi';
+    const parsedLat = parseFloat(customerLat);
+    const parsedLng = parseFloat(customerLng);
+    if (!isValidLatLng(parsedLat, parsedLng)) {
+      errs.customerCoords = MESSAGES.ticketMapsRequired;
+    }
     if (!subject.trim()) errs.subject = 'Subjek pengaduan wajib diisi';
     if (!description.trim()) errs.description = 'Deskripsi kendala wajib diisi';
 
@@ -320,6 +534,17 @@ export const ComplaintCreateForm: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (hasActiveDuplicate) {
+      const firstDup = activeDuplicates[0];
+      setDuplicateBlockPopup({
+        message: `Pelanggan ini masih memiliki tiket pengaduan aktif (${firstDup?.ticket_number || '-'}). Selesaikan atau batalkan tiket aktif terlebih dahulu sebelum membuat tiket baru.`,
+        ticketId: firstDup?.id,
+        ticketNumber: firstDup?.ticket_number,
+      });
+      return;
+    }
+
     if (!validate()) return;
 
     try {
@@ -328,10 +553,11 @@ export const ComplaintCreateForm: React.FC = () => {
         customer_name: customerName.trim(),
         customer_phone: customerPhone.trim(),
         customer_code: customerCode.trim() || undefined,
-        customer_address: customerAddress.trim(),
-        customer_lat: selectedCustomer?.latitude ? Number(selectedCustomer.latitude) : undefined,
-        customer_lng: selectedCustomer?.longitude ? Number(selectedCustomer.longitude) : undefined,
+        customer_address: computedCustomerAddress.trim(),
+        customer_lat: parseFloat(customerLat),
+        customer_lng: parseFloat(customerLng),
         area: selectedCity ? `${selectedDistrict} (${selectedCity})` : selectedDistrict,
+        complaint_type_id: selectedTypeId || undefined,
         category,
         priority,
         subject: subject.trim(),
@@ -346,8 +572,18 @@ export const ComplaintCreateForm: React.FC = () => {
         setCreatedComplaint(res);
         setIsAssignModalOpen(true);
       }
-    } catch {
-      // Error handled by hook toast
+    } catch (err: any) {
+      const resData = err?.response?.data || err?.data;
+      if (resData?.has_duplicate || err?.status === 422) {
+        setDuplicateBlockPopup({
+          message:
+            resData?.message ||
+            err?.message ||
+            'Pelanggan masih memiliki tiket pengaduan aktif. Selesaikan atau batalkan tiket aktif terlebih dahulu.',
+          ticketId: resData?.existing_ticket?.id,
+          ticketNumber: resData?.existing_ticket?.ticket_number,
+        });
+      }
     }
   };
 
@@ -370,10 +606,10 @@ export const ComplaintCreateForm: React.FC = () => {
         </div>
       </div>
 
-      {/* Duplicate Check Warning Banner */}
-      {duplicateData?.has_duplicate && (
+      {/* Duplicate Check Blocking Banner */}
+      {hasActiveDuplicate && (
         <ComplaintDuplicateAlert
-          duplicates={duplicateData.active_complaints}
+          duplicates={activeDuplicates}
           onViewTicket={(id) => navigate(`/complaints/${id}`)}
         />
       )}
@@ -412,7 +648,7 @@ export const ComplaintCreateForm: React.FC = () => {
                     }}
                     className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 text-red-700 dark:text-red-300 px-2.5 py-1 rounded-lg border border-red-300 dark:border-red-800 hover:bg-red-100/70 dark:hover:bg-red-900/50 font-medium cursor-pointer transition-all shadow-2xs text-[11px]"
                   >
-                    <span className="font-bold">&bull; {f.label}:</span>
+                    <span className="font-bold">• {f.label}:</span>
                     <span className="font-normal text-red-600 dark:text-red-400">{errors[f.key]}</span>
                   </button>
                 ))}
@@ -460,9 +696,9 @@ export const ComplaintCreateForm: React.FC = () => {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400 text-[11px] mt-1">
                     <span>Paket: <strong className="text-slate-700 dark:text-slate-300">{selectedCustomer.package_name || selectedCustomer.package || 'Internet'}</strong></span>
-                    <span>&bull;</span>
+                    <span>•</span>
                     <span>ODP: <strong className="text-slate-700 dark:text-slate-300">{selectedCustomer.odp_code ? `${selectedCustomer.odp_code} (Port ${selectedCustomer.odp_port || '-'})` : 'Belum Terhubung'}</strong></span>
-                    <span>&bull;</span>
+                    <span>•</span>
                     <span>Telp: <strong className="text-slate-700 dark:text-slate-300">{selectedCustomer.phone}</strong></span>
                   </div>
                 </div>
@@ -554,7 +790,7 @@ export const ComplaintCreateForm: React.FC = () => {
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                             <span className="font-mono text-[10px]">{cust.phone || '-'}</span>
-                            <span>&bull;</span>
+                            <span>•</span>
                             <span className="truncate max-w-[200px]">{cust.address || 'Alamat tidak terdata'}</span>
                           </div>
                           <div className="flex items-center gap-2 mt-1">
@@ -713,20 +949,35 @@ export const ComplaintCreateForm: React.FC = () => {
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-slate-500 dark:text-slate-400">Area Penugasan:</span>
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  {selectedCity} &bull; Kec. {selectedDistrict} {selectedVillage ? `&bull; ${selectedVillage}` : ''}
+                  {selectedCity} • Kec. {selectedDistrict} {selectedVillage ? `• ${selectedVillage}` : ''}
                 </span>
+                {selectedCustomer && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium ml-1">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Tersinkron data pelanggan
+                  </span>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => {
                   const villageStr = selectedVillage ? `Desa/Kel. ${selectedVillage}, ` : '';
                   const locationStr = `${villageStr}Kec. ${selectedDistrict}, ${selectedCity}`;
-                  setCustomerAddress((prev) => {
-                    const clean = prev.trim();
-                    if (!clean) return locationStr;
-                    if (clean.includes(selectedDistrict)) return clean;
-                    return `${clean}, ${locationStr}`;
-                  });
+                  if (selectedCustomer) {
+                    setAddressNote((prev) => {
+                      const clean = prev.trim();
+                      if (!clean) return locationStr;
+                      if (clean.includes(selectedDistrict)) return clean;
+                      return `${clean}, ${locationStr}`;
+                    });
+                  } else {
+                    setCustomerAddress((prev) => {
+                      const clean = prev.trim();
+                      if (!clean) return locationStr;
+                      if (clean.includes(selectedDistrict)) return clean;
+                      return `${clean}, ${locationStr}`;
+                    });
+                  }
                 }}
                 className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-medium cursor-pointer underline flex items-center gap-1"
               >
@@ -735,22 +986,204 @@ export const ComplaintCreateForm: React.FC = () => {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-700 dark:text-slate-300 mb-1">
+          <div id="field-customer-address" className="space-y-2">
+            <label className="block text-xs font-medium text-gray-700 dark:text-slate-300">
               Alamat Lengkap Lokasi <span className="text-red-500">*</span>
             </label>
-            <div className="relative">
-              <MapPin className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-              <Textarea
-                value={customerAddress}
-                onChange={(e) => setCustomerAddress(e.target.value)}
-                placeholder="Nama perumahan, blok, nomor rumah, RT/RW, dan patokan..."
-                rows={2}
-                className={`text-xs pl-9 resize-none ${errors.customerAddress ? 'border-red-500' : ''}`}
-              />
+
+            {selectedCustomer ? (
+              <div className="space-y-3 p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/30 dark:bg-indigo-950/20">
+                {/* 1. Alamat Master Terdaftar (Hanya Lihat / Readonly) */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      Alamat Terdaftar di Database Pelanggan
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 font-bold">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Hanya Lihat (View Only)
+                    </span>
+                  </div>
+                  <div className="px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 select-all">
+                    {selectedCustomer.address ? (
+                      selectedCustomer.address
+                    ) : (
+                      <span className="italic text-slate-400">Alamat tidak terdata di database master</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Catatan Tambahan Alamat (Input oleh Admin) */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Catatan Alamat Lengkap <span className="text-slate-400 font-normal">(opsional, ditambahkan setelah alamat lengkap tertulis di atas)</span>
+                  </label>
+                  <Input
+                    value={addressNote}
+                    onChange={(e) => setAddressNote(e.target.value)}
+                    placeholder="Contoh: Gang 19, No. 12, RT 03/RW 04, patokan depan pos kamling..."
+                    className="text-xs bg-white dark:bg-slate-900"
+                  />
+                </div>
+
+                {/* 3. Pratinjau Alamat Lengkap yang Akan Disimpan */}
+                <div className="pt-2 border-t border-indigo-100 dark:border-indigo-900/60 flex flex-wrap items-baseline gap-1.5 text-[11px]">
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Alamat lengkap yang akan disimpan:</span>
+                  <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                    {computedCustomerAddress || <span className="text-slate-400 italic">Belum ada alamat</span>}
+                  </span>
+                </div>
+
+                {errors.customerAddress && (
+                  <p className="text-[11px] text-red-600 mt-1 font-medium">{errors.customerAddress}</p>
+                )}
+              </div>
+            ) : (
+              /* Input Manual jika bukan pelanggan database */
+              <div>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                  <Textarea
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    placeholder="Nama perumahan, blok, nomor rumah, RT/RW, dan patokan..."
+                    rows={2}
+                    className={`text-xs pl-9 resize-none ${errors.customerAddress ? 'border-red-500' : ''}`}
+                  />
+                </div>
+                {errors.customerAddress && (
+                  <p className="text-[11px] text-red-600 mt-1">{errors.customerAddress}</p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Titik Lokasi & Maps Pelanggan (Wajib untuk Validasi Geofence 15m) */}
+          <div
+            id="field-customer-coords"
+            className={`space-y-3 p-4 rounded-xl border transition-all ${
+              errors.customerCoords
+                ? 'border-red-500 bg-red-50/40 dark:bg-red-950/20'
+                : 'border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/25 dark:bg-indigo-950/20'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                Titik Lokasi & Maps Pelanggan (Wajib — Validasi Radius 15m) <span className="text-red-500">*</span>
+              </label>
+              {isValidLatLng(parseFloat(customerLat), parseFloat(customerLng)) ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {parseFloat(customerLat).toFixed(6)}, {parseFloat(customerLng).toFixed(6)}
+                </span>
+              ) : (
+                <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                  Wajib meminta Sharelock / Maps dari pelanggan
+                </span>
+              )}
             </div>
-            {errors.customerAddress && (
-              <p className="text-[11px] text-red-600 mt-1">{errors.customerAddress}</p>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                {MESSAGES.mapsSharelockLabel}
+              </label>
+              <Input
+                value={mapsSharelockInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMapsSharelockInput(val);
+                  const parsed = parseGoogleMapsCoordinates(val);
+                  if (parsed) {
+                    setCustomerLat(String(parsed.lat));
+                    setCustomerLng(String(parsed.lng));
+                    if (errors.customerCoords) {
+                      setErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.customerCoords;
+                        return next;
+                      });
+                    }
+                  }
+                }}
+                placeholder={MESSAGES.mapsSharelockPlaceholder}
+                className="text-xs bg-white dark:bg-slate-900"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Tempel link Google Maps / Sharelock WhatsApp dari pelanggan untuk mengisi Latitude & Longitude secara otomatis, atau klik langsung titik rumah pelanggan pada peta di bawah.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Latitude Pelanggan <span className="text-red-500">*</span>
+                </label>
+                <Input
+                  type="number"
+                  step="any"
+                  value={customerLat}
+                  onChange={(e) => {
+                    setCustomerLat(e.target.value);
+                    if (errors.customerCoords) {
+                      setErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.customerCoords;
+                        return next;
+                      });
+                    }
+                  }}
+                  placeholder="-8.113200"
+                  className="text-xs font-mono bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Longitude Pelanggan <span className="text-red-500">*</span>
+                </label>
+                <Input
+                  type="number"
+                  step="any"
+                  value={customerLng}
+                  onChange={(e) => {
+                    setCustomerLng(e.target.value);
+                    if (errors.customerCoords) {
+                      setErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.customerCoords;
+                        return next;
+                      });
+                    }
+                  }}
+                  placeholder="112.641500"
+                  className="text-xs font-mono bg-white dark:bg-slate-900"
+                />
+              </div>
+            </div>
+
+            <CustomerMap
+              lat={isValidLatLng(parseFloat(customerLat), parseFloat(customerLng)) ? parseFloat(customerLat) : -8.081413}
+              lng={isValidLatLng(parseFloat(customerLat), parseFloat(customerLng)) ? parseFloat(customerLng) : 112.637789}
+              interactive={true}
+              onLocationSelect={(lat, lng) => {
+                setCustomerLat(String(lat));
+                setCustomerLng(String(lng));
+                if (errors.customerCoords) {
+                  setErrors((prev) => {
+                    const next = { ...prev };
+                    delete next.customerCoords;
+                    return next;
+                  });
+                }
+              }}
+            />
+
+            {errors.customerCoords && (
+              <p className="text-[11px] text-red-600 font-medium flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                {errors.customerCoords}
+              </p>
             )}
           </div>
         </div>
@@ -767,18 +1200,42 @@ export const ComplaintCreateForm: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-gray-700 dark:text-slate-300 mb-1">
-                Kategori Masalah <span className="text-red-500">*</span>
+                Jenis Gangguan (Katalog Dinamis) <span className="text-red-500">*</span>
               </label>
               <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as ComplaintCategory)}
+                value={selectedTypeId !== null ? String(selectedTypeId) : category}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const found = (dbComplaintTypes || []).find((t: any) => String(t.id) === val);
+                  if (found) {
+                    setSelectedTypeId(found.id);
+                    setCategory(found.name.toLowerCase().includes('billing') ? 'billing' : 'other');
+                    if (found.default_priority) {
+                      setPriority(found.default_priority as ComplaintPriority);
+                    }
+                    if (!subject.trim()) {
+                      setSubject(found.name);
+                    }
+                  } else {
+                    setSelectedTypeId(null);
+                    setCategory(val as ComplaintCategory);
+                  }
+                }}
                 className="w-full text-xs h-9 rounded-md border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-gray-800 dark:text-slate-100 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
+                {dbComplaintTypes && dbComplaintTypes.length > 0 ? (
+                  dbComplaintTypes.map((t: any) => (
+                    <option key={t.id} value={String(t.id)}>
+                      {t.name} (Prioritas: {t.default_priority_label || t.default_priority})
+                    </option>
+                  ))
+                ) : (
+                  CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))
+                )}
               </select>
               {category === 'billing' && (
                 <div className="mt-2 p-2 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
@@ -790,17 +1247,17 @@ export const ComplaintCreateForm: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-gray-700 dark:text-slate-300 mb-1">
-                Tingkat Prioritas <span className="text-red-500">*</span>
+                Tingkat Prioritas & Durasi SLA <span className="text-red-500">*</span>
               </label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as ComplaintPriority)}
                 className="w-full text-xs h-9 rounded-md border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-gray-800 dark:text-slate-100 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               >
-                <option value="low">Rendah (Low - SLA 72 Jam)</option>
-                <option value="medium">Sedang (Medium - SLA 48 Jam)</option>
-                <option value="high">Tinggi (High - SLA 24 Jam)</option>
-                <option value="critical">Kritis (Critical - SLA 4 Jam)</option>
+                <option value="critical">Kritis (SLA {getSlaHours('critical')})</option>
+                <option value="high">Tinggi (SLA {getSlaHours('high')})</option>
+                <option value="medium">Sedang (SLA {getSlaHours('medium')})</option>
+                <option value="low">Rendah (SLA {getSlaHours('low')})</option>
               </select>
             </div>
           </div>
@@ -915,20 +1372,76 @@ export const ComplaintCreateForm: React.FC = () => {
           </Button>
           <Button
             type="submit"
-            disabled={createMutation.isPending}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white min-w-[140px]"
+            disabled={createMutation.isPending || hasActiveDuplicate}
+            title={hasActiveDuplicate ? 'Pelanggan masih memiliki tiket pengaduan aktif' : undefined}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white min-w-[140px] disabled:opacity-50"
           >
             {createMutation.isPending ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                 Menyimpan...
               </>
+            ) : hasActiveDuplicate ? (
+              'Tiket Aktif Masih Ada'
             ) : (
               'Simpan & Buat Tiket'
             )}
           </Button>
         </div>
       </form>
+
+      {/* Popup Blokir Tiket Ganda */}
+      {duplicateBlockPopup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="alertdialog"
+          aria-modal="true"
+          onClick={() => setDuplicateBlockPopup(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-rose-500/40 bg-card text-foreground shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-foreground">
+                  Tidak Dapat Membuat Tiket Ganda
+                </h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {duplicateBlockPopup.message}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              {duplicateBlockPopup.ticketId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const targetId = duplicateBlockPopup.ticketId!;
+                    setDuplicateBlockPopup(null);
+                    navigate(`/complaints/${targetId}`);
+                  }}
+                >
+                  Lihat Tiket {duplicateBlockPopup.ticketNumber || 'Aktif'}
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setDuplicateBlockPopup(null)}
+                className="bg-rose-600 hover:bg-rose-500 text-white"
+              >
+                Mengerti
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Penugasan Tim Teknisi Langsung Pasca Simpan */}
       <ComplaintAssignModal

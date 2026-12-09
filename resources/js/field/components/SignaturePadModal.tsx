@@ -4,14 +4,14 @@ import { X, Check, RotateCcw, ShieldCheck } from 'lucide-react';
 interface SignaturePadModalProps {
   isOpen: boolean;
   onClose: () => void;
-  customerName: string;
+  customerName?: string;
   onSignatureSaved: (dataUrl: string) => void;
 }
 
 export const SignaturePadModal: React.FC<SignaturePadModalProps> = ({
   isOpen,
   onClose,
-  customerName,
+  customerName = 'Pelanggan',
   onSignatureSaved,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -29,38 +29,43 @@ export const SignaturePadModal: React.FC<SignaturePadModalProps> = ({
   }, [isOpen]);
 
   const initCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    try {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    // Reset resolution
-    canvas.width = canvas.parentElement?.clientWidth || 360;
-    canvas.height = 180;
+      // Reset resolution
+      canvas.width = canvas.parentElement?.clientWidth || 360;
+      canvas.height = 180;
 
-    ctx.strokeStyle = '#0284c7';
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
 
-    // Clear background
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Clear background
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Baseline guide
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(20, 140);
-    ctx.lineTo(canvas.width - 20, 140);
-    ctx.stroke();
-    ctx.setLineDash([]);
+      // Baseline guide
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(20, 140);
+      ctx.lineTo(canvas.width - 20, 140);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-    // Watermark label inside TTE canvas
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '600 10px monospace';
-    ctx.fillText(`TTE VERIFIKASI PELANGGAN: ${customerName.toUpperCase()}`, 20, 162);
+      // Watermark label inside TTE canvas
+      const safeName = (customerName || 'Pelanggan').toString();
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 10px monospace';
+      ctx.fillText(`TTE VERIFIKASI PELANGGAN: ${safeName.toUpperCase()}`, 20, 162);
+    } catch (err) {
+      console.warn('Gagal inisialisasi kanvas TTE:', err);
+    }
   };
 
   const startDrawing = (e: React.MouseEvent | React.TouchEvent) => {
@@ -127,7 +132,7 @@ export const SignaturePadModal: React.FC<SignaturePadModalProps> = ({
               <h2 className="text-sm font-extrabold text-white">
                 TTE Verifikasi Pelanggan
               </h2>
-              <p className="text-xs text-cyan-300 font-semibold">{customerName}</p>
+              <p className="text-xs text-cyan-300 font-semibold">{customerName || 'Pelanggan'}</p>
             </div>
           </div>
           <button

@@ -50,8 +50,8 @@ export const AdminOperationalDashboard: React.FC<AdminOperationalDashboardProps>
   const pendingSubmissions = data?.psb?.menunggu_validasi ?? 0;
   const activeComplaints = (data?.pengaduan?.baru ?? 0) + (data?.pengaduan?.belum_ditugaskan ?? 0) + (data?.pengaduan?.diteruskan_ke_admin ?? 0);
   const activeWorkOrders = (data?.psb?.sedang_dikerjakan ?? 0) + (data?.psb?.belum_ditugaskan ?? 0);
-  const readyTeamsCount = data?.tim_hari_ini?.tim_siap_count ?? 0;
-  const totalTeamsCount = data?.tim_hari_ini?.total_tim_count ?? 4;
+  const readyTeamsCount = data?.tim_hari_ini?.tim_siap ?? 0;
+  const totalTeamsCount = data?.tim_hari_ini?.total_tim_aktif ?? 0;
 
   const statItems: StatItem[] = [
     {

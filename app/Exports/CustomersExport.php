@@ -45,14 +45,15 @@ class CustomersExport implements FromCollection, ShouldAutoSize, WithHeadings, W
 
         if ($this->search) {
             $s = $this->search;
-            $query->where(function ($q) use ($s) {
-                $q->where('customer_code', 'like', "%{$s}%")
-                    ->orWhere('name', 'like', "%{$s}%")
-                    ->orWhere('phone', 'like', "%{$s}%")
-                    ->orWhere('username', 'like', "%{$s}%")
-                    ->orWhere('address', 'like', "%{$s}%")
-                    ->orWhereHas('odp', function ($oq) use ($s) {
-                        $oq->where('code', 'like', "%{$s}%")->orWhere('name', 'like', "%{$s}%");
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($s, $likeOp) {
+                $q->where('customer_code', $likeOp, "%{$s}%")
+                    ->orWhere('name', $likeOp, "%{$s}%")
+                    ->orWhere('phone', $likeOp, "%{$s}%")
+                    ->orWhere('username', $likeOp, "%{$s}%")
+                    ->orWhere('address', $likeOp, "%{$s}%")
+                    ->orWhereHas('odp', function ($oq) use ($s, $likeOp) {
+                        $oq->where('code', $likeOp, "%{$s}%")->orWhere('name', $likeOp, "%{$s}%");
                     });
             });
         }

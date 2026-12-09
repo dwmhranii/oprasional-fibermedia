@@ -48,8 +48,19 @@ class ComplaintService
                 $customer = Customer::where('phone', $data['customer_phone'])->orWhere('phone_normalized', $data['customer_phone'])->first();
             }
 
+            if ($customer && ! empty($data['customer_lat']) && ! empty($data['customer_lng'])) {
+                if (empty($customer->latitude) || empty($customer->longitude)) {
+                    $customer->update([
+                        'latitude' => $data['customer_lat'],
+                        'longitude' => $data['customer_lng'],
+                    ]);
+                }
+            }
+
             $complaint = Complaint::create([
                 ...$data,
+                'customer_lat' => $data['customer_lat'] ?? $customer?->latitude,
+                'customer_lng' => $data['customer_lng'] ?? $customer?->longitude,
                 'ticket_number' => $this->ticketNumberService->generate(),
                 'created_by_id' => $createdBy->id,
                 'customer_id' => $customer?->id,
@@ -121,21 +132,47 @@ class ComplaintService
     {
         $this->assertCanTransitionTo($complaint, ComplaintStatus::CLOSED);
 
-        // Pastikan teknisi sudah upload evidence
-        if (! $complaint->evidence) {
+        // Pastikan teknisi sudah upload evidence / fase 1
+        if (! $complaint->evidence && ! $complaint->phase_1_completed_at) {
             throw new \DomainException('Tiket tidak dapat ditutup sebelum teknisi mengunggah bukti pengerjaan.');
         }
 
-        return DB::transaction(function () use ($complaint, $data, $actor) {
+        // Validasi: Wajib divalidasi oleh QA/PIC terlebih dahulu jika pengecekan QA aktif,
+        // ATAU batas waktu tinjauan QA telah habis (dialihkan langsung ke Admin dengan status Tanpa Approval PIC)
+        $lifecycleService = app(TicketLifecycleService::class);
+        $qaEnabled = $lifecycleService->isQaCheckingEnabled();
+        $qaTimeoutMinutes = $lifecycleService->getQaTimeoutMinutes();
+        $isQaApproved = ! $qaEnabled || ($complaint->review_status === 'approved') || ! empty($complaint->reviewed_by);
+        $isSuperadmin = $actor->hasRole('Superadmin') || $actor->hasRole('superadmin') || $actor->hasRole('Super Admin');
+        $isExpired = $complaint->isQaExpired();
+
+        if (($complaint->phase_1_completed_at || $complaint->phase_2_completed_at || $complaint->evidence) && ! $isQaApproved && ! $isSuperadmin && ! $isExpired) {
+            throw new \DomainException('Pekerjaan tiket ini belum divalidasi oleh QA/PIC. Wajib divalidasi oleh QA terlebih dahulu sebelum diselesaikan oleh Admin.');
+        }
+
+        $bypassedQa = $qaEnabled && (! $isQaApproved && ($isExpired || $isSuperadmin));
+
+        return DB::transaction(function () use ($complaint, $data, $actor, $bypassedQa, $qaTimeoutMinutes) {
             $fromStatus = $complaint->status->value;
+
+            // Finalisasi akumulasi durasi jeda validasi ke sla_paused_seconds sebelum tutup tiket
+            $this->slaService->resumeFromPause($complaint);
+
+            $defaultNote = $bypassedQa
+                ? "Diselesaikan oleh Admin tanpa approval PIC karena batas waktu tinjauan QA ({$qaTimeoutMinutes} menit) telah terlampaui."
+                : 'Bukti fisik telah diverifikasi & disetujui oleh '.$actor->name;
+
+            $notes = $data['notes'] ?? $defaultNote;
 
             $complaint->update([
                 'status' => ComplaintStatus::CLOSED,
                 'resolution_type' => 'onsite',
                 'verified_by_id' => $actor->id,
                 'verified_at' => now(),
-                'verified_notes' => $data['notes'] ?? 'Bukti fisik telah diverifikasi oleh '.$actor->name,
+                'verified_notes' => $notes,
                 'closed_at' => now(),
+                'qa_bypassed_timeout' => $complaint->qa_bypassed_timeout || $bypassedQa,
+                'review_status' => $bypassedQa ? 'expired_to_admin' : ($complaint->review_status === 'approved' ? 'approved' : 'approved'),
             ]);
 
             ComplaintLog::create([
@@ -145,22 +182,27 @@ class ComplaintService
                 'action' => 'verified_close',
                 'actor_id' => $actor->id,
                 'actor_role' => $actor->getRoleNames()->first() ?? 'Admin',
-                'notes' => $data['notes'] ?? null,
+                'notes' => $notes,
             ]);
 
             $this->slaService->resolveBreach($complaint);
 
-            event(new ComplaintStatusUpdated($complaint, $fromStatus, ComplaintStatus::CLOSED->value, $data['notes'] ?? null));
+            event(new ComplaintStatusUpdated($complaint, $fromStatus, ComplaintStatus::CLOSED->value, $notes));
 
             return $complaint;
         });
     }
 
     /**
-     * Kembalikan tiket ke teknisi (Status kembali: IN_PROGRESS).
+     * Kembalikan tiket ke teknisi / Rework (Status kembali: IN_PROGRESS, SLA dilanjutkan).
      */
     public function returnToTechnician(Complaint $complaint, string $reason, User $actor): Complaint
     {
+        $lifecycleService = app(TicketLifecycleService::class);
+        if ($lifecycleService->isAdminFinalized($complaint)) {
+            throw new \DomainException('Tiket yang sudah diselesaikan Admin tidak dapat diminta rework; gunakan fitur Buka Kembali bila diperlukan.');
+        }
+
         $this->assertCanTransitionTo($complaint, ComplaintStatus::IN_PROGRESS);
 
         return DB::transaction(function () use ($complaint, $reason, $actor) {
@@ -175,10 +217,34 @@ class ComplaintService
                 ]);
             }
 
+            // Lanjutkan SLA dari jeda validasi
+            $this->slaService->resumeFromPause($complaint);
+
             $complaint->update([
                 'status' => ComplaintStatus::IN_PROGRESS,
                 'status_reason' => $reason,
+                'review_status' => 'rework',
+                'reviewed_by' => $actor->id,
+                'reviewed_at' => now(),
+                'review_note' => $reason,
+                'admin_evidence_approvals' => null,
+                'qa_submitted_at' => null,
+                'qa_deadline_at' => null,
+                'qa_bypassed_timeout' => false,
+                'phase_2_completed_at' => null,
+                'resolved_at' => null,
+                'verified_at' => null,
+                'verified_by_id' => null,
+                'closed_at' => null,
             ]);
+
+            \App\Models\Phase2Requirement::where('assignable_type', Complaint::class)
+                ->where('assignable_id', $complaint->id)
+                ->update([
+                    'completed_at' => null,
+                    'waived_by_id' => null,
+                    'waive_reason' => null,
+                ]);
 
             ComplaintLog::create([
                 'complaint_id' => $complaint->id,
@@ -188,6 +254,17 @@ class ComplaintService
                 'actor_id' => $actor->id,
                 'actor_role' => $actor->getRoleNames()->first() ?? 'Admin',
                 'notes' => $reason,
+            ]);
+
+            DB::table('ticket_events')->insert([
+                'eventable_type' => Complaint::class,
+                'eventable_id' => $complaint->id,
+                'actor_id' => $actor->id,
+                'event' => 'review_rework_requested',
+                'from_status' => $fromStatus,
+                'to_status' => ComplaintStatus::IN_PROGRESS->value,
+                'payload' => json_encode(['reason' => $reason]),
+                'occurred_at' => now(),
             ]);
 
             event(new ComplaintReturned($complaint, $reason));
@@ -338,28 +415,7 @@ class ComplaintService
         return DB::transaction(function () use ($complaint, $actor) {
             $fromStatus = $complaint->status->value;
 
-            if ($complaint->sla_paused_at) {
-                $operatingHoursSvc = app(\App\Services\SlaOperatingHoursService::class);
-                $pausedOperatingMinutes = $operatingHoursSvc->getOperatingMinutesBetween($complaint->sla_paused_at, now());
-
-                if ($complaint->sla_resolve_due_at && $pausedOperatingMinutes > 0) {
-                    $complaint->sla_resolve_due_at = $operatingHoursSvc->addOperatingMinutes(
-                        $complaint->sla_resolve_due_at,
-                        $pausedOperatingMinutes
-                    );
-                }
-
-                if ($complaint->response_deadline_at && ! $complaint->accepted_at && $pausedOperatingMinutes > 0) {
-                    $complaint->response_deadline_at = $operatingHoursSvc->addOperatingMinutes(
-                        $complaint->response_deadline_at,
-                        $pausedOperatingMinutes
-                    );
-                }
-
-                $pausedSeconds = now()->diffInSeconds($complaint->sla_paused_at);
-                $complaint->sla_paused_seconds = ($complaint->sla_paused_seconds ?? 0) + $pausedSeconds;
-                $complaint->sla_paused_at = null;
-            }
+            $this->slaService->resumeFromPause($complaint);
 
             $complaint->status = ComplaintStatus::IN_PROGRESS;
             $complaint->save();

@@ -90,23 +90,34 @@
   --z-banner: 40;
   --z-modal: 50;
   --z-toast: 60;
+  /* Semantic Utility Mapping */
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --border: #cbd5e1;
+  --foreground: #0f172a;
+  --muted: #e2e8f0;
+  --muted-foreground: #475569;
+  --primary: #0891b2;
+  --primary-foreground: #ffffff;
+  --accent: #f8fafc;
+  --accent-foreground: #0f172a;
 }
 
 .dark {
   /* Brand & Optical Accent Tokens (Mode Gelap - Navy Dasar & Cahaya Serat Optik) */
-  --color-brand-navy: #060d1e;
+  --color-brand-navy: #040916;
   --color-brand-primary: #06b6d4;
   --color-brand-accent: #22d3ee;
   --color-brand-accent-hover: #38bdf8;
-  --color-brand-on-primary: #041022;
+  --color-brand-on-primary: #020617;
   --color-brand-glow: rgba(34, 211, 238, 0.22);
 
-  /* Surface & Neutral Tokens (Mode Gelap) */
-  --color-surface-canvas: #060d1e;
-  --color-surface-card: #0b1730;
-  --color-surface-elevated: #0f2042;
-  --color-surface-muted: #071022;
-  --color-surface-header: #050b18;
+  /* Surface & Neutral Tokens (Mode Gelap: High Contrast Depth Layering) */
+  --color-surface-canvas: #030712;
+  --color-surface-card: #0c1836;
+  --color-surface-elevated: #10234a;
+  --color-surface-muted: #050d1e;
+  --color-surface-header: #020617;
 
   /* Content / Text Tokens */
   --color-text-primary: #f8fafc;
@@ -115,8 +126,8 @@
   --color-text-inverse: #0f172a;
 
   /* Border / Divider Tokens */
-  --color-border-subtle: #1e3a6e;
-  --color-border-strong: #254b8c;
+  --color-border-subtle: #1e3562;
+  --color-border-strong: #2c4d88;
   --color-border-focus: #22d3ee;
 
   /* Semantic Status Tokens: Safe / Normal (Hijau) */
@@ -148,9 +159,30 @@
   --shadow-token-card: 0 4px 16px -4px rgba(2, 6, 23, 0.65);
   --shadow-token-elevated: 0 12px 32px -6px rgba(2, 6, 23, 0.80);
   --shadow-token-glow: 0 0 16px rgba(34, 211, 238, 0.25);
+  /* Semantic Utility Mapping */
+  --card: #0c1836;
+  --card-foreground: #f8fafc;
+  --border: #1e3562;
+  --foreground: #f8fafc;
+  --muted: #050d1e;
+  --muted-foreground: #94a3b8;
+  --primary: #06b6d4;
+  --primary-foreground: #020617;
+  --accent: #10234a;
+  --accent-foreground: #f8fafc;
 }
 
 @theme {
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --font-sans: var(--font-family-sans);
   --font-mono: var(--font-family-mono);
 

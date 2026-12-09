@@ -325,6 +325,9 @@ export interface Device {
 }
 
 // ─── TIKET (TASKS & COMPLAINTS) ─────────────────────────────────────────────
+export type TicketLifecycleStage = 'unassigned' | 'in_progress' | 'pending_customer' | 'qa_review' | 'admin_approval' | 'completed' | 'cancelled';
+export type TicketReviewStatus = 'none' | 'pending' | 'pending_qa' | 'needs_review' | 'approved' | 'expired_to_admin' | 'rework' | 'flagged';
+
 export interface Task {
   id: number;
   task_number: string;
@@ -333,8 +336,15 @@ export interface Task {
   customer_name?: string | null;
   assigned_team_id?: number | null;
   assigned_team_name?: string | null;
-  status: 'pending' | 'assigned' | 'in_progress' | 'completed' | 'cancelled' | 'escalated';
-  review_status?: 'pending' | 'approved' | 'returned' | 'waived' | null;
+  status: 'pending' | 'unassigned' | 'escalated_to_admin' | 'assigned' | 'on_the_way' | 'in_progress' | 'phase_1_submitted' | 'completed' | 'cancelled' | 'failed';
+  lifecycle_stage?: TicketLifecycleStage;
+  lifecycle_label?: string | null;
+  review_status?: TicketReviewStatus | null;
+  is_admin_finalized?: boolean;
+  is_rework?: boolean;
+  is_qa_expired?: boolean;
+  qa_deadline_at?: string | null;
+  admin_evidence_approvals?: Record<string, any> | null;
   scheduled_date?: string | null;
   completed_at?: string | null;
   notes?: string | null;
@@ -351,12 +361,21 @@ export interface Complaint {
   assigned_team_name?: string | null;
   category: string;
   description: string;
-  status: 'open' | 'assigned' | 'in_progress' | 'resolved' | 'closed' | 'escalated';
+  status: 'open' | 'unassigned' | 'escalated_to_admin' | 'assigned' | 'in_progress' | 'phase_1_completed' | 'pending_customer' | 'resolved' | 'closed' | 'cancelled' | 'reopened';
+  lifecycle_stage?: TicketLifecycleStage;
+  lifecycle_label?: string | null;
+  is_admin_finalized?: boolean;
+  is_rework?: boolean;
+  is_qa_expired?: boolean;
+  is_sla_paused?: boolean;
+  sla_pause_reason_type?: 'customer' | 'validation' | null;
+  qa_deadline_at?: string | null;
   is_mass_outage: boolean;
   affected_element_type?: 'odc' | 'odp' | 'cable' | null;
   affected_element_id?: number | null;
   affected_customers_count?: number;
-  review_status?: 'pending' | 'approved' | 'returned' | 'waived' | null;
+  review_status?: TicketReviewStatus | null;
+  admin_evidence_approvals?: Record<string, any> | null;
   created_at?: string | null;
   resolved_at?: string | null;
 }

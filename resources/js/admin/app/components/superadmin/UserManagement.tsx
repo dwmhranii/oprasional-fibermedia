@@ -58,6 +58,7 @@ import { apiClient, ApiError } from '../../lib/api';
 import { userToFrontend } from '../../lib/mappers';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { useDebounce } from '../../hooks/useDebounce';
+import { useAuth } from '../../context/AuthContext';
 import { 
   PageHeader, 
   StatCards, 
@@ -72,6 +73,12 @@ import { formatPhone } from '@shared/lib/formatters';
 export const UserManagement: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { can, isSuperadmin } = useAuth();
+
+  const canManageUsers = isSuperadmin || can('users.manage') || can('access.manage');
+  const canCreateUser = canManageUsers;
+  const canEditUser = canManageUsers;
+  const canDeleteUser = canManageUsers;
   
   const [page, setPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
@@ -455,13 +462,15 @@ export const UserManagement: React.FC = () => {
         title="Manajemen Pengguna Staf"
         description="Kelola akun staf internal, pembagian peran operasional, dan izin akses sistem Fibermedia-Ops."
         actions={
-          <Button
-            className="bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
-            onClick={() => setShowCreateModal(true)}
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            {ACTIONS.add} Pengguna
-          </Button>
+          canCreateUser ? (
+            <Button
+              className="bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
+              onClick={() => setShowCreateModal(true)}
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              {ACTIONS.add} Pengguna
+            </Button>
+          ) : undefined
         }
       />
 
@@ -677,68 +686,80 @@ export const UserManagement: React.FC = () => {
                         >
                           <Eye className="w-3.5 h-3.5 mr-1" /> {ACTIONS.viewDetails}
                         </Button>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8">
-                              <MoreVertical className="w-4 h-4 text-muted-foreground" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="text-xs">
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setRoleModalUser(user);
-                                setTargetRole(user.role || 'Sales');
-                              }}
-                            >
-                              <Shield className="w-4 h-4 mr-2 opacity-70" /> Ganti Role Pengguna
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setSelectedUser(user);
-                                setEditForm({
-                                  name: user.name || user.nama_lengkap || '',
-                                  username: user.username || '',
-                                  email: user.email || '',
-                                  phone: user.phone || '',
-                                  role: user.role || 'sales',
-                                  status: user.status || 'active',
-                                });
-                                setShowEditModal(true);
-                              }}
-                            >
-                              <Edit className="w-4 h-4 mr-2 opacity-70" /> {ACTIONS.edit} Pengguna
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setSelectedUser(user);
-                                setPasswordForm({ password: '', password_confirmation: '' });
-                                setShowPasswordModal(true);
-                              }}
-                            >
-                              <KeyRound className="w-4 h-4 mr-2 opacity-70" /> Atur Ulang Kata Sandi
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className={user.status === 'active' ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}
-                              onClick={() => handleToggleStatus(user)}
-                            >
-                              {user.status === 'active' ? (
-                                <>
-                                  <Ban className="w-4 h-4 mr-2" /> Nonaktifkan Pengguna
-                                </>
-                              ) : (
-                                <>
-                                  <CheckCircle2 className="w-4 h-4 mr-2" /> Aktifkan Pengguna
-                                </>
+                        {(canManageUsers || canEditUser || canDeleteUser) && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" className="h-8 w-8">
+                                <MoreVertical className="w-4 h-4 text-muted-foreground" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="text-xs">
+                              {canManageUsers && (
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setRoleModalUser(user);
+                                    setTargetRole(user.role || 'Sales');
+                                  }}
+                                >
+                                  <Shield className="w-4 h-4 mr-2 opacity-70" /> Ganti Role Pengguna
+                                </DropdownMenuItem>
                               )}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-rose-600 dark:text-rose-400 font-medium focus:text-rose-700"
-                              onClick={() => setDeleteTargetUser(user)}
-                            >
-                              <Trash2 className="w-4 h-4 mr-2" /> {ACTIONS.delete} Pengguna
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                              {canEditUser && (
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setSelectedUser(user);
+                                    setEditForm({
+                                      name: user.name || user.nama_lengkap || '',
+                                      username: user.username || '',
+                                      email: user.email || '',
+                                      phone: user.phone || '',
+                                      role: user.role || 'sales',
+                                      status: user.status || 'active',
+                                    });
+                                    setShowEditModal(true);
+                                  }}
+                                >
+                                  <Edit className="w-4 h-4 mr-2 opacity-70" /> {ACTIONS.edit} Pengguna
+                                </DropdownMenuItem>
+                              )}
+                              {canManageUsers && (
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setSelectedUser(user);
+                                    setPasswordForm({ password: '', password_confirmation: '' });
+                                    setShowPasswordModal(true);
+                                  }}
+                                >
+                                  <KeyRound className="w-4 h-4 mr-2 opacity-70" /> Atur Ulang Kata Sandi
+                                </DropdownMenuItem>
+                              )}
+                              {canEditUser && (
+                                <DropdownMenuItem
+                                  className={user.status === 'active' ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}
+                                  onClick={() => handleToggleStatus(user)}
+                                >
+                                  {user.status === 'active' ? (
+                                    <>
+                                      <Ban className="w-4 h-4 mr-2" /> Nonaktifkan Pengguna
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 className="w-4 h-4 mr-2" /> Aktifkan Pengguna
+                                    </>
+                                  )}
+                                </DropdownMenuItem>
+                              )}
+                              {canDeleteUser && (
+                                <DropdownMenuItem
+                                  className="text-rose-600 dark:text-rose-400 font-medium focus:text-rose-700"
+                                  onClick={() => setDeleteTargetUser(user)}
+                                >
+                                  <Trash2 className="w-4 h-4 mr-2" /> {ACTIONS.delete} Pengguna
+                                </DropdownMenuItem>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

@@ -25,6 +25,8 @@ class DuplicateCheckService
         // 1. Cek Duplikasi NIK (Hash HMAC & Raw NIK)
         $nikRaw = trim((string) ($data['nik'] ?? ''));
         $nikDigits = preg_replace('/\D+/', '', $nikRaw);
+        $primaryMatchedCustomer = null;
+        $isAnyBlacklisted = false;
 
         if (! empty($nikDigits)) {
             $nikHash = hash_hmac('sha256', $nikDigits, (string) config('app.key'));
@@ -37,14 +39,50 @@ class DuplicateCheckService
 
             if ($existingCustomer) {
                 $nikDuplicate = true;
-                $warnings[] = "NIK '{$nikDigits}' sudah terdaftar pada pelanggan aktif: {$existingCustomer->name} ({$existingCustomer->customer_code}).";
-                $matchedCustomers[] = [
+                $debtAmount = (float) ($existingCustomer->debt_amount ?? $existingCustomer->debt ?? 0);
+                $isBlacklist = $debtAmount > 0 
+                    || (strtolower($existingCustomer->status ?? '') === 'terminated' && $debtAmount > 0)
+                    || (strtolower($existingCustomer->status ?? '') === 'suspended' && $debtAmount > 0)
+                    || str_contains(strtolower($existingCustomer->notes ?? ''), 'blacklist');
+
+                if ($isBlacklist) {
+                    $isAnyBlacklisted = true;
+                    $warnings[] = "PERINGATAN BLACKLIST: NIK '{$nikDigits}' terdaftar pada pelanggan bermasalah/memiliki tunggakan ({$existingCustomer->name} - {$existingCustomer->customer_code}, Hutang: Rp " . number_format($debtAmount, 0, ',', '.') . ").";
+                } else {
+                    $warnings[] = "NIK '{$nikDigits}' sudah terdaftar pada pelanggan: {$existingCustomer->name} ({$existingCustomer->customer_code}).";
+                }
+
+                $customerInfo = [
                     'id' => $existingCustomer->id,
                     'type' => 'customer',
-                    'name' => $existingCustomer->name,
+                    'customer_code' => $existingCustomer->customer_code,
                     'code' => $existingCustomer->customer_code,
+                    'name' => $existingCustomer->name,
+                    'status' => $existingCustomer->status,
+                    'status_label' => match (strtolower($existingCustomer->status ?? '')) {
+                        'active' => 'Aktif',
+                        'pending' => 'Pending',
+                        'suspended' => 'Suspended (Ditangguhkan)',
+                        'terminated' => 'Berhenti Berlangganan',
+                        default => ucfirst($existingCustomer->status ?? '-'),
+                    },
+                    'address' => $existingCustomer->address,
+                    'package' => $existingCustomer->package ?? $existingCustomer->servicePackage?->name ?? 'Broadband',
+                    'debt_amount' => $debtAmount,
+                    'debt_amount_formatted' => 'Rp ' . number_format($debtAmount, 0, ',', '.'),
+                    'notes' => $existingCustomer->notes,
+                    'terminated_at' => strtolower($existingCustomer->status ?? '') === 'terminated'
+                        ? ($existingCustomer->updated_at ? $existingCustomer->updated_at->format('d M Y') : null)
+                        : null,
+                    'phone' => $existingCustomer->phone,
+                    'is_blacklisted' => $isBlacklist,
                     'reason' => 'nik',
                 ];
+
+                $matchedCustomers[] = $customerInfo;
+                if (! $primaryMatchedCustomer || $isBlacklist) {
+                    $primaryMatchedCustomer = $customerInfo;
+                }
             }
 
             // Cek di tabel submissions aktif
@@ -84,14 +122,50 @@ class DuplicateCheckService
 
             if ($phoneCustomer) {
                 $phoneDuplicate = true;
-                $warnings[] = "Nomor telepon '{$phoneRaw}' sudah terdaftar pada pelanggan: {$phoneCustomer->name} ({$phoneCustomer->customer_code}).";
-                $matchedCustomers[] = [
+                $debtAmount = (float) ($phoneCustomer->debt_amount ?? $phoneCustomer->debt ?? 0);
+                $isBlacklist = $debtAmount > 0 
+                    || (strtolower($phoneCustomer->status ?? '') === 'terminated' && $debtAmount > 0)
+                    || (strtolower($phoneCustomer->status ?? '') === 'suspended' && $debtAmount > 0)
+                    || str_contains(strtolower($phoneCustomer->notes ?? ''), 'blacklist');
+
+                if ($isBlacklist) {
+                    $isAnyBlacklisted = true;
+                    $warnings[] = "PERINGATAN BLACKLIST: Nomor telepon '{$phoneRaw}' terdaftar pada pelanggan bermasalah/memiliki tunggakan ({$phoneCustomer->name} - {$phoneCustomer->customer_code}, Hutang: Rp " . number_format($debtAmount, 0, ',', '.') . ").";
+                } else {
+                    $warnings[] = "Nomor telepon '{$phoneRaw}' sudah terdaftar pada pelanggan: {$phoneCustomer->name} ({$phoneCustomer->customer_code}).";
+                }
+
+                $customerInfo = [
                     'id' => $phoneCustomer->id,
                     'type' => 'customer',
-                    'name' => $phoneCustomer->name,
+                    'customer_code' => $phoneCustomer->customer_code,
                     'code' => $phoneCustomer->customer_code,
+                    'name' => $phoneCustomer->name,
+                    'status' => $phoneCustomer->status,
+                    'status_label' => match (strtolower($phoneCustomer->status ?? '')) {
+                        'active' => 'Aktif',
+                        'pending' => 'Pending',
+                        'suspended' => 'Suspended (Ditangguhkan)',
+                        'terminated' => 'Berhenti Berlangganan',
+                        default => ucfirst($phoneCustomer->status ?? '-'),
+                    },
+                    'address' => $phoneCustomer->address,
+                    'package' => $phoneCustomer->package ?? $phoneCustomer->servicePackage?->name ?? 'Broadband',
+                    'debt_amount' => $debtAmount,
+                    'debt_amount_formatted' => 'Rp ' . number_format($debtAmount, 0, ',', '.'),
+                    'notes' => $phoneCustomer->notes,
+                    'terminated_at' => strtolower($phoneCustomer->status ?? '') === 'terminated'
+                        ? ($phoneCustomer->updated_at ? $phoneCustomer->updated_at->format('d M Y') : null)
+                        : null,
+                    'phone' => $phoneCustomer->phone,
+                    'is_blacklisted' => $isBlacklist,
                     'reason' => 'phone',
                 ];
+
+                $matchedCustomers[] = $customerInfo;
+                if (! $primaryMatchedCustomer || $isBlacklist) {
+                    $primaryMatchedCustomer = $customerInfo;
+                }
             }
 
             // Cek di pengajuan
@@ -194,14 +268,38 @@ class DuplicateCheckService
             }
         }
 
+        // Tentukan Kategori Pengecekan Sesuai PRD Addendum 13 Nov 2026:
+        // 1. Status 1: AMAN (safe)
+        // 2. Status 2: DUPLIKAT TERDAFTAR - TANPA MASALAH (duplicate_warning)
+        // 3. Status 3: TERDETEKSI BLACKLIST / TUNGGAKAN LAMA (blacklisted)
+        $category = 'safe';
+        $message = '✓ NIK dan Nomor Telepon belum pernah terdaftar.';
+
+        if ($isAnyBlacklisted) {
+            $category = 'blacklisted';
+            $message = 'PERINGATAN: PELANGGAN MEMILIKI TUNGGAKAN / BLACKLIST';
+        } elseif ($nikDuplicate || $phoneDuplicate || ! empty($matchedCustomers) || ! empty($matchedSubmissions)) {
+            $category = 'duplicate_warning';
+            $message = 'Data duplikat terdaftar pada sistem (tanpa tunggakan). Konfirmasi persetujuan diperlukan.';
+        }
+
         return [
-            'has_duplicate' => ! empty($warnings),
+            'status' => $category,
+            'category' => $category,
+            'message' => $message,
+            'has_duplicate' => $category !== 'safe',
+            'is_duplicate' => $category !== 'safe',
+            'is_blacklisted' => $category === 'blacklisted',
+            'debt_amount' => $primaryMatchedCustomer['debt_amount'] ?? 0,
+            'debt_amount_formatted' => $primaryMatchedCustomer['debt_amount_formatted'] ?? null,
+            'can_proceed' => $category === 'safe',
+            'matched_customer' => $primaryMatchedCustomer,
+            'matched_customers' => $matchedCustomers,
+            'matched_submissions' => $matchedSubmissions,
             'warnings' => array_values(array_unique($warnings)),
             'nik_duplicate' => $nikDuplicate,
             'phone_duplicate' => $phoneDuplicate,
             'location_duplicate' => $locationDuplicate,
-            'matched_customers' => $matchedCustomers,
-            'matched_submissions' => $matchedSubmissions,
         ];
     }
 

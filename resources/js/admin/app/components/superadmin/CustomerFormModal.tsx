@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient, ApiError } from '../../lib/api';
+import { CustomerMap } from '../maps/CustomerMap';
 
 interface CustomerFormModalProps {
   isOpen: boolean;
@@ -523,6 +524,36 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
                     <Compass className="w-3.5 h-3.5 text-indigo-600" /> GPS Pin
                   </Button>
                 </div>
+              </div>
+
+              {/* Leaflet Location Picker */}
+              <div className="md:col-span-2 space-y-1.5 pt-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-indigo-600" />
+                    Penanda Lokasi pada Peta (Klik atau Geser Pin)
+                  </Label>
+                  {formData.latitude && formData.longitude && (
+                    <span className="text-[11px] font-mono text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100 font-medium">
+                      {formData.latitude}, {formData.longitude}
+                    </span>
+                  )}
+                </div>
+                <CustomerMap
+                  lat={formData.latitude ? parseFloat(formData.latitude) : undefined}
+                  lng={formData.longitude ? parseFloat(formData.longitude) : undefined}
+                  customerName={formData.name || 'Calon Pelanggan'}
+                  address={formData.address}
+                  interactive={true}
+                  onLocationSelect={(selectedLat, selectedLng) => {
+                    setFormData((prev: any) => ({
+                      ...prev,
+                      latitude: selectedLat.toFixed(7),
+                      longitude: selectedLng.toFixed(7),
+                    }));
+                  }}
+                  height="240px"
+                />
               </div>
             </div>
           </div>

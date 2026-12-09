@@ -37,8 +37,18 @@ class SubmissionValidationController extends Controller
             $query->forUser($user);
         }
 
-        if ($request->has('status')) {
-            $query->where('status', $request->input('status'));
+        if ($request->filled('status')) {
+            $statusParam = (string) $request->input('status');
+            if ($statusParam === 'pending') {
+                $query->whereIn('status', [
+                    SubmissionStatus::PENDING->value,
+                    SubmissionStatus::PENDING_VALIDATION->value,
+                ]);
+            } elseif (str_contains($statusParam, ',')) {
+                $query->whereIn('status', array_filter(array_map('trim', explode(',', $statusParam))));
+            } else {
+                $query->where('status', $statusParam);
+            }
         }
 
         $query->filterAndSort($request, ['submission_number', 'customer_name', 'customer_code', 'nik', 'phone', 'email']);
@@ -80,6 +90,39 @@ class SubmissionValidationController extends Controller
                     'errors' => ['documents' => ['All active documents must be approved before submission can be approved.']],
                 ], 422);
             }
+
+            // Pengecekan Duplikat & Blacklist (PRD Addendum 13 Nov 2026)
+            $duplicateService = app(\App\Modules\Customer\Services\DuplicateCheckService::class);
+            $dupResult = $duplicateService->check([
+                'nik' => $submission->nik,
+                'phone' => $submission->phone,
+            ], $submission->id);
+
+            if ($dupResult['is_blacklisted']) {
+                $user = Auth::user();
+                $isSuperadmin = $user && ($user->hasRole('Super Admin') || $user->hasRole('Superadmin'));
+                $hasOverride = $request->boolean('blacklist_override') && filled($request->input('override_reason'));
+
+                if (! $isSuperadmin || ! $hasOverride) {
+                    return response()->json([
+                        'message' => 'Validasi ditolak: Calon pelanggan terdeteksi memiliki tunggakan/blacklist. Hanya Superadmin dengan alasan tertulis yang dapat menyetujui.',
+                        'errors' => ['blacklist' => ['Pelanggan terdeteksi memiliki tunggakan/blacklist lama.']],
+                        'blacklist_data' => $dupResult['matched_customer'] ?? null,
+                    ], 422);
+                }
+
+                activity('blacklist_override')
+                    ->performedOn($submission)
+                    ->causedBy($user)
+                    ->withProperties(['reason' => $request->input('override_reason')])
+                    ->log("Superadmin {$user->name} meng-override persetujuan pelanggan blacklist: {$request->input('override_reason')}");
+            } elseif ($dupResult['has_duplicate'] && ! $request->boolean('duplicate_confirmed')) {
+                return response()->json([
+                    'message' => 'Konfirmasi diperlukan: Data duplikat terdaftar pada sistem (tanpa tunggakan). Silakan centang kotak persetujuan duplikat.',
+                    'errors' => ['duplicate' => ['Konfirmasi duplikat diperlukan.']],
+                    'duplicate_data' => $dupResult['matched_customer'] ?? null,
+                ], 422);
+            }
         }
 
         $submission = DB::transaction(function () use ($submission, $newStatus, $validated) {
@@ -103,11 +146,11 @@ class SubmissionValidationController extends Controller
                     'retry_count' => 0,
                 ]);
 
-                // 2. Buat / Hubungkan Data Pelanggan (Customer) dengan sales_id
+                // 2. Buat / Hubungkan Data Pelanggan (Customer) dengan sales_id (Status: pending sebelum instalasi selesai)
                 if (! $submission->customer_id) {
                     $salesId = $submission->sales_id ?? $submission->user_id;
                     $customer = Customer::create([
-                        'customer_code' => 'CUST-'.date('Ymd').'-'.strtoupper(Str::random(4)),
+                        'customer_code' => app(\App\Services\NumberingService::class)->generate('customer'),
                         'name' => $submission->customer_name,
                         'nik' => $submission->nik,
                         'phone' => $submission->phone,
@@ -130,7 +173,7 @@ class SubmissionValidationController extends Controller
                 $task = Task::firstOrCreate([
                     'provisioning_id' => $provisioning->id,
                 ], [
-                    'task_number' => 'TSK-'.date('Ymd').'-'.strtoupper(Str::random(4)),
+                    'task_number' => app(\App\Services\NumberingService::class)->generate('psb'),
                     'assigned_by' => Auth::id(),
                     'scheduled_date' => now()->toDateString(),
                     'status' => TaskStatus::PENDING,

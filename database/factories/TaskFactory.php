@@ -35,6 +35,7 @@ class TaskFactory extends Factory
             'arrived_at' => null,
             'started_at' => null,
             'completed_at' => null,
+            'admin_evidence_approvals' => null,
         ];
     }
 }

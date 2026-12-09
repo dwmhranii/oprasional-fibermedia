@@ -12,10 +12,23 @@ class ComplaintDetailResource extends JsonResource
     public function toArray(Request $request): array
     {
         $canViewInternalDispatch = $request->user()?->can('complaints.view') || $request->user()?->can('complaints.assign');
+        $lifecycleService = app(\App\Services\TicketLifecycleService::class);
+        $lifecycle = $lifecycleService->classify($this->resource);
 
         return [
             'id' => $this->id,
             'ticket_number' => $this->ticket_number,
+
+            // Siklus Hidup Terpadu
+            'lifecycle_stage' => $lifecycle['lifecycle_stage'],
+            'lifecycle_label' => $lifecycle['lifecycle_label'],
+            'review_tier' => $lifecycle['review_tier'],
+            'is_admin_finalized' => $lifecycle['is_admin_finalized'],
+            'is_rework' => $lifecycle['is_rework'],
+            'is_flagged' => $lifecycle['is_flagged'],
+            'is_qa_waiting' => $lifecycle['is_qa_waiting'],
+            'is_sla_paused' => $lifecycle['is_sla_paused'],
+            'sla_pause_reason_type' => $lifecycle['sla_pause_reason_type'],
 
             // Identitas Pelanggan
             'customer_id' => $this->customer_id,
@@ -26,8 +39,8 @@ class ComplaintDetailResource extends JsonResource
             'customer_lat' => $this->customer_lat ? (float) $this->customer_lat : null,
             'customer_lng' => $this->customer_lng ? (float) $this->customer_lng : null,
             'area' => $this->area,
-            'assigned_team' => $canViewInternalDispatch ? $this->assigned_team : null,
-            'team_members' => $canViewInternalDispatch && $this->assigned_team ? User::role('Teknisi')->where('team', $this->assigned_team)->get(['id', 'name', 'phone'])->toArray() : [],
+            'assigned_team' => $canViewInternalDispatch ? $this->assignedTeam?->name : null,
+            'team_members' => $canViewInternalDispatch && $this->assignedTeam ? $this->assignedTeam->activeUsers()->get(['users.id', 'users.name', 'users.phone'])->toArray() : [],
             'whatsapp_message' => $this->whatsapp_message,
             'attachments' => $this->attachments ? array_values(array_map(fn ($p) => Storage::url($p), $this->attachments)) : [],
 
@@ -43,19 +56,39 @@ class ComplaintDetailResource extends JsonResource
             'phase_1_completed_at' => $this->phase_1_completed_at?->toIso8601String(),
             'phase_2_completed_at' => $this->phase_2_completed_at?->toIso8601String(),
             'all_team_members_attended' => $canViewInternalDispatch ? $this->allTeamMembersAttended() : false,
-            'attendances' => $canViewInternalDispatch ? $this->whenLoaded('attendances', fn () => $this->attendances->map(fn ($att) => [
-                'id' => $att->id,
-                'user_id' => $att->user_id,
-                'technician_name' => $att->technician?->name,
-                'selfie_url' => $att->selfie_url,
-                'latitude' => (float) $att->latitude,
-                'longitude' => (float) $att->longitude,
-                'accuracy' => $att->accuracy ? (float) $att->accuracy : null,
-                'distance_meters' => $att->distance_meters ? (float) $att->distance_meters : null,
-                'is_within_radius' => (bool) $att->is_within_radius,
-                'clocked_at' => $att->clocked_at?->toIso8601String(),
-            ])
-            ) : [],
+            'attendances' => $canViewInternalDispatch ? (function () {
+                if ($this->relationLoaded('attendances') && $this->attendances->isNotEmpty()) {
+                    return $this->attendances->map(fn ($att) => [
+                        'id' => $att->id,
+                        'user_id' => $att->user_id,
+                        'technician_name' => $att->technician?->name,
+                        'selfie_url' => $att->selfie_url,
+                        'latitude' => (float) $att->latitude,
+                        'longitude' => (float) $att->longitude,
+                        'accuracy' => $att->accuracy ? (float) $att->accuracy : null,
+                        'distance_meters' => $att->distance_meters ? (float) $att->distance_meters : null,
+                        'is_within_radius' => (bool) $att->is_within_radius,
+                        'clocked_at' => $att->clocked_at?->toIso8601String(),
+                    ]);
+                }
+
+                $ticketAtts = $this->relationLoaded('ticketAttendances')
+                    ? $this->ticketAttendances
+                    : $this->ticketAttendances()->with(['user', 'selfieMedia'])->get();
+
+                return $ticketAtts->map(fn ($att) => [
+                    'id' => $att->id,
+                    'user_id' => $att->user_id,
+                    'technician_name' => $att->user?->name ?? 'Teknisi',
+                    'selfie_url' => $att->selfieMedia?->url,
+                    'latitude' => (float) $att->latitude,
+                    'longitude' => (float) $att->longitude,
+                    'accuracy' => $att->accuracy ? (float) $att->accuracy : null,
+                    'distance_meters' => $att->distance_meters ? (float) $att->distance_meters : null,
+                    'is_within_radius' => $att->geofence_status === 'inside_radius',
+                    'clocked_at' => $att->captured_at?->toIso8601String(),
+                ]);
+            })() : [],
 
             // Resolusi & Verifikasi
             'resolution_type' => $this->resolution_type,
@@ -64,6 +97,19 @@ class ComplaintDetailResource extends JsonResource
             'verified_by_name' => $this->whenLoaded('verifiedBy', fn () => $this->verifiedBy?->name),
             'verified_at' => $this->verified_at?->toIso8601String(),
             'verified_notes' => $this->verified_notes,
+
+            // Validasi Lapangan QA / PIC & SLA Timeout
+            'review_status' => $this->review_status ?? 'none',
+            'review_flags' => $this->review_flags ?? [],
+            'reviewed_by' => $this->reviewed_by,
+            'reviewed_by_name' => $this->whenLoaded('reviewedBy', fn () => $this->reviewedBy?->name),
+            'reviewed_at' => $this->reviewed_at?->toIso8601String(),
+            'review_note' => $this->review_note,
+            'admin_evidence_approvals' => $this->admin_evidence_approvals ?? [],
+            'qa_submitted_at' => $this->qa_submitted_at?->toIso8601String(),
+            'qa_deadline_at' => $this->qa_deadline_at?->toIso8601String(),
+            'qa_bypassed_timeout' => (bool) $this->qa_bypassed_timeout,
+            'is_qa_expired' => $this->isQaExpired(),
 
             // SLA Timers & PRD v1.2 Engine
             'sla_target_minutes' => (int) ($this->sla_target_minutes ?: \App\Models\SlaSetting::getMinutesForPriority($this->priority?->value ?? 'medium')),
@@ -95,8 +141,8 @@ class ComplaintDetailResource extends JsonResource
                 if (! $a) {
                     return null;
                 }
-                $team = $a->assigned_team ?? $this->assigned_team;
-                $members = $team ? User::role('Teknisi')->where('team', $team)->get(['id', 'name', 'phone'])->toArray() : [];
+                $team = $this->assignedTeam?->name;
+                $members = $this->assignedTeam ? $this->assignedTeam->activeUsers()->get(['users.id', 'users.name', 'users.phone'])->toArray() : [];
 
                 return [
                     'id' => $a->id,
@@ -135,13 +181,54 @@ class ComplaintDetailResource extends JsonResource
                 'return_reason' => $a->return_reason,
             ])
             ) : [],
-            'evidence' => $this->whenLoaded('evidence', fn () => $this->evidence ? [
-                'photos' => $this->evidence->photos,
-                'description' => $this->evidence->description,
-                'resolution_category' => $this->evidence->resolution_category?->value ?? $this->evidence->resolution_category,
-                'opm_redaman' => $this->evidence->opm_redaman,
-                'submitted_at' => $this->evidence->submitted_at?->toIso8601String(),
-            ] : null),
+            'evidence' => $this->whenLoaded('evidence', function () {
+                if (! $this->evidence) {
+                    return null;
+                }
+
+                $mediaItems = $this->relationLoaded('media') ? $this->media : $this->media()->get();
+                $resolvedPhotos = collect($this->evidence->photos ?? [])
+                    ->map(function ($p) use ($mediaItems) {
+                        if (! is_string($p) || $p === '') {
+                            return null;
+                        }
+                        if (str_starts_with($p, 'http://') || str_starts_with($p, 'https://') || str_starts_with($p, 'data:')) {
+                            return $p;
+                        }
+                        if (\Illuminate\Support\Facades\Storage::disk('public')->exists($p)) {
+                            return $p;
+                        }
+
+                        $matched = $mediaItems->firstWhere('path', $p);
+                        if ($matched && \Illuminate\Support\Facades\Storage::disk($matched->disk)->exists($matched->path)) {
+                            return $matched->url;
+                        }
+
+                        return null;
+                    })
+                    ->filter()
+                    ->values()
+                    ->all();
+
+                if (empty($resolvedPhotos)) {
+                    $resolvedPhotos = $mediaItems
+                        ->whereIn('kind', ['before', 'after'])
+                        ->filter(fn ($m) => \Illuminate\Support\Facades\Storage::disk($m->disk)->exists($m->path))
+                        ->values()
+                        ->map(fn ($m) => $m->url)
+                        ->filter()
+                        ->values()
+                        ->all();
+                }
+
+                return [
+                    'photos' => $resolvedPhotos,
+                    'description' => $this->evidence->description,
+                    'resolution_category' => $this->evidence->resolution_category?->value ?? $this->evidence->resolution_category,
+                    'opm_redaman' => $this->evidence->opm_redaman,
+                    'submitted_at' => $this->evidence->submitted_at?->toIso8601String(),
+                ];
+            }),
             'logs' => $this->whenLoaded('logs', fn () => $this->logs->map(fn ($l) => [
                 'id' => $l->id,
                 'from_status' => $l->from_status,

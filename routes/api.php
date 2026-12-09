@@ -38,8 +38,10 @@ use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\Sales\SubmissionController;
 use App\Http\Controllers\Superadmin\ComplaintTypeController;
 use App\Http\Controllers\Superadmin\HolidayController;
+use App\Http\Controllers\Superadmin\NumberingSettingController;
 use App\Http\Controllers\Superadmin\OfficeLocationController;
 use App\Http\Controllers\Superadmin\PauseReasonController;
+use App\Http\Controllers\Superadmin\QaTeamMappingController;
 use App\Http\Controllers\Superadmin\RoleController as SuperadminRoleController;
 use App\Http\Controllers\Superadmin\SlaSettingController;
 use App\Http\Controllers\Superadmin\TeamController as SuperadminTeamController;
@@ -62,6 +64,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // ── Public Endpoints ────────────────────────────────────────────────────────
+Route::get('/push-subscriptions/vapid-key', [PushSubscriptionController::class, 'vapidPublicKey']);
+
 Route::get('/time', function () {
     return response()->json([
         'success' => true,
@@ -99,8 +103,11 @@ Route::get('/enums', function () {
             'review_status' => [
                 ['value' => 'not_required', 'label' => 'Tidak Perlu'],
                 ['value' => 'pending', 'label' => 'Perlu Ditinjau'],
-                ['value' => 'approved', 'label' => 'Disetujui'],
-                ['value' => 'rework', 'label' => 'Kerja Ulang'],
+                ['value' => 'pending_qa', 'label' => 'Menunggu Validasi QA/PIC'],
+                ['value' => 'needs_review', 'label' => 'Perlu Tinjauan Tambahan'],
+                ['value' => 'approved', 'label' => 'Disetujui QA (Tunggu Approval Admin)'],
+                ['value' => 'expired_to_admin', 'label' => 'Tanpa Approval PIC (Dialihkan ke Admin)'],
+                ['value' => 'rework', 'label' => 'Perbaikan Ulang (Rework)'],
                 ['value' => 'flagged', 'label' => 'Bermasalah'],
             ],
             'geofence_status' => [
@@ -121,6 +128,36 @@ Route::get('/enums', function () {
 
 Route::get('/tiles/manifest', [NetworkSyncController::class, 'tilesManifest']);
 Route::get('/tiles/area.pmtiles', [NetworkSyncController::class, 'servePmtiles']);
+
+// ── Speedtest Real-Time Telemetry Endpoints ──────────────────────────────────
+Route::prefix('speedtest')->group(function () {
+    Route::get('/ping', function (Request $request) {
+        return response()->json([
+            'pong' => true,
+            'timestamp' => microtime(true),
+            'ip' => $request->ip(),
+        ]);
+    });
+
+    Route::get('/download', function (Request $request) {
+        $size = min((int) ($request->query('size', 2097152)), 5242880); // max 5MB
+        $data = str_repeat('FIBERMEDIA-TELEMETRY-CHUNK-1234567890-', (int) ceil($size / 38));
+        return response(substr($data, 0, $size), 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'no-cache, no-store, must-revalidate',
+        ]);
+    });
+
+    Route::post('/upload', function (Request $request) {
+        $length = (int) $request->header('Content-Length', 0);
+        return response()->json([
+            'success' => true,
+            'bytes_received' => $length,
+            'timestamp' => microtime(true),
+        ]);
+    });
+});
+
 Route::post('/login', [AuthController::class, 'login'])->name('login')->middleware('throttle:100,1');
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:100,1');
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:100,1');
@@ -132,6 +169,8 @@ Route::middleware('auth:sanctum')->group(function () {
     // ── Auth, Me, & Profile ───────────────────────────────────────────────
     Route::get('/me', [AuthController::class, 'me'])->name('me');
     Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::post('/heartbeat', [AuthController::class, 'heartbeat']);
+    Route::post('/auth/heartbeat', [AuthController::class, 'heartbeat']);
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/user', function (Request $request) {
@@ -177,11 +216,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/push-subscriptions/test', [PushSubscriptionController::class, 'test']);
 
     // ── Customers (Pelanggan) ──────────────────────────────────────────────
+    Route::post('/customers/check-duplicate', [CustomerController::class, 'checkDuplicate'])->name('customers.check_duplicate');
+    Route::post('/admin/customers/check-duplicate', [CustomerController::class, 'checkDuplicate']);
     Route::get('/customers/export', [CustomerController::class, 'export'])->name('customers.export')->middleware('can:customers.export');
     Route::get('/customers/import-template', [CustomerController::class, 'importTemplate'])->name('customers.import_template')->middleware('can:customers.import');
     Route::get('/customers/import/template', [CustomerController::class, 'importTemplate'])->name('customers.import.template')->middleware('can:customers.import');
     Route::post('/customers/import', [CustomerController::class, 'import'])->name('customers.import')->middleware('can:customers.import');
     Route::get('/customers/stats', [CustomerController::class, 'stats'])->name('customers.stats')->middleware('can:customers.view');
+    Route::get('/customers/map-points', [CustomerController::class, 'mapPoints'])->name('customers.map_points')->middleware('can:customers.view');
     Route::get('/customers/{customer}/secrets', [CustomerController::class, 'showSecrets'])->name('customers.secrets')->middleware('can:customers.view_secret');
     Route::match(['patch', 'put'], '/customers/{customer}/status', [CustomerController::class, 'updateStatus'])->name('customers.status')->middleware('can:customers.update');
     Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index')->middleware('can:customers.view');
@@ -190,11 +232,20 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update')->middleware('can:customers.update');
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy')->middleware('can:customers.delete');
 
+    // Alias kompatibilitas kontrak API Admin lama (PRD/API v1.x).
+    // Endpoint utama tetap berada di /customers; alias menjaga klien lama tetap berfungsi.
+    Route::get('/admin/customers', [CustomerController::class, 'index'])->middleware('can:customers.view');
+    Route::get('/admin/customers/stats', [CustomerController::class, 'stats'])->middleware('can:customers.view');
+    Route::get('/admin/customers/{customer}', [CustomerController::class, 'show'])->middleware('can:customers.view');
+    Route::match(['patch', 'put'], '/admin/customers/{customer}/status', [CustomerController::class, 'updateStatus'])->middleware('can:customers.update');
+    Route::delete('/admin/customers/{customer}', [CustomerController::class, 'destroy'])->middleware('can:customers.delete');
+    Route::delete('/superadmin/customers/{customer}', [CustomerController::class, 'destroy'])->middleware('can:customers.delete');
+
 
 
     // ── Submissions (Pengajuan PSB) ───────────────────────────────────────
     Route::post('/submissions/check-duplicate', [SubmissionController::class, 'checkDuplicate'])->name('submissions.check_duplicate')->middleware('can:submissions.create');
-    Route::post('/submissions/{submission}/upload-document', [SubmissionController::class, 'uploadDocument'])->name('submissions.upload_document')->middleware('can:submissions.update_own');
+    Route::post('/submissions/{submission}/upload-document', [SubmissionController::class, 'uploadDocument'])->name('submissions.upload_document')->middleware('can:submissions.upload_document');
     Route::match(['put', 'post'], '/submissions/{submission}/validate', [SubmissionValidationController::class, 'validateSubmission'])->name('submissions.validate')->middleware('can:submissions.approve');
     Route::put('/documents/{document}/review', [SubmissionDocumentController::class, 'review'])->name('documents.review')->middleware('can:submissions.approve');
     Route::get('/submissions', [SubmissionValidationController::class, 'index'])->name('submissions.index')->middleware('can:submissions.view_any_or_own');
@@ -229,17 +280,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/complaints/{complaint}/phase-1', [TeknisiComplaintController::class, 'phase1'])->middleware('can:tasks.update_status');
     Route::post('/complaints/{complaint}/resolve', [TeknisiComplaintController::class, 'resolve'])->middleware('can:tasks.update_status');
     Route::post('/complaints/{complaint}/phase-2-attendance', [TeknisiComplaintController::class, 'phase2Attendance'])->middleware('can:attendance.self');
-    Route::get('/complaints/{complaint}/attendances', [TeknisiComplaintController::class, 'attendances'])->middleware('can:complaints.view_assigned');
+    Route::get('/complaints/{complaint}/attendances', [TeknisiComplaintController::class, 'attendances'])->middleware('can:complaints.view_any_or_own');
     Route::put('/complaints/{complaint}/schedule-visit', [TeknisiComplaintController::class, 'scheduleVisit'])->middleware('can:tasks.update_status');
 
     // ── Work Orders & Tasks ───────────────────────────────────────────────
     Route::get('/tracking/live-map', [FleetTrackingController::class, 'liveMap'])->name('tracking.live_map')->middleware('can:network.view');
-    Route::get('/work-orders', [WorkOrderController::class, 'index'])->name('work_orders.index')->middleware('can:workorders.view');
-    Route::get('/work-orders/{id}', [WorkOrderController::class, 'show'])->name('work_orders.show')->middleware('can:workorders.view');
+    Route::get('/work-orders', [WorkOrderController::class, 'index'])->name('work_orders.index')->middleware('can:workorders.view_any_or_assigned');
+    Route::get('/work-orders/{id}', [WorkOrderController::class, 'show'])->name('work_orders.show')->middleware('can:workorders.view_any_or_assigned');
     Route::post('/work-orders/{id}/accept', [WorkOrderController::class, 'accept'])->name('work_orders.accept')->middleware('can:tasks.update_status');
+    Route::post('/work-orders/{id}/status', [WorkOrderController::class, 'updateStatus'])->name('work_orders.status')->middleware('can:tasks.update_status');
 
-    Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index')->middleware('can:tasks.view_assigned');
-    Route::get('/tasks/{task}', [TaskController::class, 'show'])->name('tasks.show')->middleware('can:tasks.view_assigned');
+    Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index')->middleware('can:workorders.view_any_or_assigned');
+    Route::get('/tasks/{task}', [TaskController::class, 'show'])->name('tasks.show')->middleware('can:workorders.view_any_or_assigned');
+    Route::get('/teknisi/tasks/{task}', [TaskController::class, 'show'])->name('teknisi.tasks.show')->middleware('can:workorders.view_any_or_assigned');
     Route::get('/tasks/{task}/checklist', [TaskChecklistController::class, 'show'])->name('tasks.checklist.show')->middleware('can:tasks.view_assigned');
     Route::put('/tasks/{task}/checklist', [TaskChecklistController::class, 'update'])->name('tasks.checklist.update')->middleware('can:tasks.update_status');
     Route::put('/tasks/{task}/status', [TaskController::class, 'updateStatus'])->name('tasks.status.update')->middleware(['can:tasks.update_status', WorkflowLogMiddleware::class]);
@@ -252,6 +305,8 @@ Route::middleware('auth:sanctum')->group(function () {
     // Work Orders Review & Bukti
     Route::middleware('can:complaints.review')->group(function () {
         Route::put('/work-orders/{type}/{id}/phase-2-waive', [TicketReviewController::class, 'waive']);
+        Route::put('/admin/tickets/{type}/{id}/phase-2-waive', [TicketReviewController::class, 'waive']);
+        Route::put('/tickets/{type}/{id}/phase-2-waive', [TicketReviewController::class, 'waive']);
         Route::get('/work-orders/{type}/{id}/evidence', function ($type, $id) {
             $ticket = $type === 'psb' ? Task::findOrFail($id) : Complaint::findOrFail($id);
 
@@ -321,13 +376,28 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/work-orders/{type}/{id}/review/approve', [TicketReviewController::class, 'approve']);
         Route::post('/work-orders/{type}/{id}/review/rework', [TicketReviewController::class, 'rework']);
         Route::post('/work-orders/{type}/{id}/review/flag', [TicketReviewController::class, 'flag']);
+        Route::post('/work-orders/{type}/{id}/evidence/review', [TicketReviewController::class, 'reviewEvidence']);
         Route::post('/work-orders/{type}/{id}/phase-2/waive', [TicketReviewController::class, 'waive']);
         Route::post('/work-orders/{type}/{id}/phase2/waive', [TicketReviewController::class, 'waive']);
+        Route::post('/work-orders/{type}/{id}/solve', [TicketReviewController::class, 'solve']);
+        Route::post('/work-orders/{type}/{id}/force-close', [TicketReviewController::class, 'forceClose']);
+        Route::post('/tickets/{type}/{id}/force-close', [TicketReviewController::class, 'forceClose']);
+        Route::post('/admin/tickets/{type}/{id}/force-close', [TicketReviewController::class, 'forceClose']);
         Route::post('/tickets/{type}/{id}/review/approve', [TicketReviewController::class, 'approve']);
         Route::post('/tickets/{type}/{id}/review/rework', [TicketReviewController::class, 'rework']);
         Route::post('/tickets/{type}/{id}/review/flag', [TicketReviewController::class, 'flag']);
+        Route::post('/tickets/{type}/{id}/evidence/review', [TicketReviewController::class, 'reviewEvidence']);
         Route::post('/tickets/{type}/{id}/phase-2/waive', [TicketReviewController::class, 'waive']);
         Route::post('/tickets/{type}/{id}/phase2/waive', [TicketReviewController::class, 'waive']);
+        Route::post('/tickets/{type}/{id}/solve', [TicketReviewController::class, 'solve']);
+        Route::post('/admin/tickets/{type}/{id}/review/approve', [TicketReviewController::class, 'approve']);
+        Route::post('/admin/tickets/{type}/{id}/review/rework', [TicketReviewController::class, 'rework']);
+        Route::post('/admin/tickets/{type}/{id}/review/flag', [TicketReviewController::class, 'flag']);
+        Route::post('/admin/tickets/{type}/{id}/evidence/review', [TicketReviewController::class, 'reviewEvidence']);
+        Route::post('/admin/tickets/{type}/{id}/review/solve', [TicketReviewController::class, 'solve']);
+        Route::post('/admin/tickets/{type}/{id}/solve', [TicketReviewController::class, 'solve']);
+        Route::post('/admin/tickets/{type}/{id}/phase-2/waive', [TicketReviewController::class, 'waive']);
+        Route::post('/admin/tickets/{type}/{id}/phase2/waive', [TicketReviewController::class, 'waive']);
     });
 
     // Workflow Aksi Tiket Lapangan (PWA Dispatch)
@@ -366,6 +436,43 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/work-orders/{type}/{id}/phase-1', function ($type, $id, Request $request, PhaseWorkflowService $workflow) {
         $ticket = $type === 'psb' ? Task::findOrFail($id) : Complaint::findOrFail($id);
         $data = $request->all();
+        $data['enforce_strict_geofence'] = true;
+
+        if ($request->hasFile('photo_before')) {
+            $data['photo_before'] = $request->file('photo_before');
+        } elseif ($request->filled('photo_before_base64')) {
+            $data['photo_before'] = $request->input('photo_before_base64');
+        }
+
+        if ($request->hasFile('photo_after')) {
+            $data['photo_after'] = $request->file('photo_after');
+        } elseif ($request->filled('photo_after_base64')) {
+            $data['photo_after'] = $request->input('photo_after_base64');
+        }
+
+        if ($request->hasFile('signature')) {
+            $data['signature'] = $request->file('signature');
+        } elseif ($request->filled('signature_base64')) {
+            $data['signature'] = $request->input('signature_base64');
+        }
+
+        $result = $workflow->submitPhase1($ticket, $request->user(), $data);
+
+        return response()->json([
+            'success' => true,
+            'message' => $result['message'],
+            'data' => $result,
+        ]);
+    })->middleware('can:tasks.update_status');
+
+    Route::post('/field/tickets/{type}/{id}/accept', [DispatchController::class, 'acceptTicket'])->middleware('can:tasks.update_status');
+    Route::post('/field/tickets/{type}/{id}/decline', [DispatchController::class, 'declineTicket'])->middleware('can:tasks.update_status');
+    Route::post('/field/tickets/{type}/{id}/phase-1', function ($type, $id, Request $request, PhaseWorkflowService $workflow) {
+        $ticket = $type === 'psb' ? Task::findOrFail($id) : Complaint::findOrFail($id);
+        $data = $request->all();
+        if ($request->boolean('enforce_strict_geofence') || $request->header('X-Client-Type') === 'pwa') {
+            $data['enforce_strict_geofence'] = true;
+        }
 
         if ($request->hasFile('photo_before')) {
             $data['photo_before'] = $request->file('photo_before');
@@ -398,7 +505,11 @@ Route::middleware('auth:sanctum')->group(function () {
         $request->validate([
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
-            'accuracy' => 'nullable|numeric|min:0',
+            'accuracy' => 'required|numeric|min:0',
+        ], [
+            'latitude.required' => 'Koordinat latitude GPS perangkat wajib disertakan.',
+            'longitude.required' => 'Koordinat longitude GPS perangkat wajib disertakan.',
+            'accuracy.required' => 'Akurasi sinyal GPS perangkat wajib disertakan (maksimal ±15 meter).',
         ]);
         $ticket = $type === 'psb' ? Task::findOrFail($id) : Complaint::findOrFail($id);
 
@@ -409,43 +520,95 @@ Route::middleware('auth:sanctum')->group(function () {
             $selfieContent = $request->input('selfie_base64');
         }
 
-        $targetLat = null;
-        $targetLng = null;
-        if ($ticket instanceof Task) {
-            $targetLat = $ticket->provisioning?->submission?->lat ?? $ticket->provisioning?->submission?->latitude;
-            $targetLng = $ticket->provisioning?->submission?->lng ?? $ticket->provisioning?->submission?->longitude;
-        } elseif ($ticket instanceof Complaint) {
-            $targetLat = $ticket->customer_lat ?? $ticket->customer?->latitude ?? $ticket->customer?->lat ?? $ticket->latitude;
-            $targetLng = $ticket->customer_lng ?? $ticket->customer?->longitude ?? $ticket->customer?->lng ?? $ticket->longitude;
+        $resolvedCoords = $workflow->resolveTicketTargetCoordinates($ticket);
+        $targetLat = $resolvedCoords['lat'];
+        $targetLng = $resolvedCoords['lng'];
+
+        $targetUser = $request->user();
+        if ($request->filled('user_id')) {
+            $specifiedUser = \App\Models\User::find($request->input('user_id'));
+            if ($specifiedUser) {
+                $targetUser = $specifiedUser;
+            }
         }
 
-        $att = $workflow->submitTicketAttendance($ticket, $request->user(), [
+        $att = $workflow->submitTicketAttendance($ticket, $targetUser, [
             'latitude' => (float) $request->latitude,
             'longitude' => (float) $request->longitude,
             'accuracy' => $request->filled('accuracy') ? (float) $request->accuracy : null,
             'selfie_content' => $selfieContent,
-            'target_lat' => $targetLat ? (float) $targetLat : null,
-            'target_lng' => $targetLng ? (float) $targetLng : null,
-            'radius_meters' => 50,
+            'target_lat' => $targetLat,
+            'target_lng' => $targetLng,
+            'radius_meters' => \App\Modules\Field\Services\GeofenceService::TICKET_TOLERANCE_METERS,
+            'enforce_strict_geofence' => true,
             'captured_at' => $request->input('captured_at') ?? now(),
             'device_id' => $request->input('device_id'),
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => 'Absensi tiket berhasil dicatat.',
+            'message' => 'Absensi tiket berhasil dicatat di lokasi pelanggan (≤ 15m).',
             'data' => $att,
             'is_fully_completed' => $workflow->isPhase2FullyCompleted($ticket),
         ]);
     })->middleware('can:attendance.self');
 
+    Route::post('/work-orders/{type}/{id}/trigger-qa', function ($type, $id, Request $request, PhaseWorkflowService $workflow) {
+        $ticket = $type === 'psb' ? Task::findOrFail($id) : Complaint::findOrFail($id);
+        if (($ticket instanceof Complaint && $ticket->status === \App\Enums\ComplaintStatus::CLOSED)
+            || ($ticket->closed_at !== null || ($ticket->verified_at ?? null) !== null)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tiket sudah diselesaikan secara resmi oleh Admin.',
+            ], 422);
+        }
+
+        $timeoutMinutes = $workflow->getQaTimeoutMinutes();
+        $qaEnabled = $workflow->isQaCheckingEnabled();
+        $ticket->qa_submitted_at = $ticket->qa_submitted_at ?? now();
+        $ticket->qa_deadline_at = $qaEnabled ? now()->addMinutes($timeoutMinutes) : null;
+        $ticket->qa_bypassed_timeout = ! $qaEnabled;
+
+        if (! in_array($ticket->review_status, ['approved', 'rework'], true)) {
+            $ticket->review_status = $qaEnabled ? 'pending_qa' : 'expired_to_admin';
+        } elseif ($ticket->review_status === 'rework') {
+            $ticket->review_status = $qaEnabled ? 'pending_qa' : 'expired_to_admin';
+        }
+
+        if ($ticket instanceof Complaint) {
+            $ticket->phase_1_completed_at = $ticket->phase_1_completed_at ?? now();
+            $ticket->status = $qaEnabled
+                ? \App\Enums\ComplaintStatus::PHASE_1_COMPLETED
+                : \App\Enums\ComplaintStatus::RESOLVED;
+        }
+        $ticket->save();
+
+        if ($ticket instanceof Complaint) {
+            app(\App\Services\ComplaintSlaService::class)->pauseForValidation($ticket);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $qaEnabled
+                ? 'Validasi QA berhasil dipicu dengan batas waktu '.$timeoutMinutes.' menit.'
+                : 'Checking QA nonaktif; tiket langsung masuk antrean Approval Admin.',
+            'qa_deadline_at' => $ticket->qa_deadline_at?->toIso8601String(),
+            'qa_submitted_at' => $ticket->qa_submitted_at?->toIso8601String(),
+            'review_status' => $ticket->review_status,
+        ]);
+    })->middleware('can:tasks.update_status');
+
     // ── PSB & Provisioning ────────────────────────────────────────────────
     Route::middleware('can:psb.view')->group(function () {
+        Route::post('/psb/walk-in', [ProvisioningController::class, 'storeWalkIn'])->name('psb.walk_in');
+        Route::post('/provisionings/walk-in', [ProvisioningController::class, 'storeWalkIn']);
         Route::get('/bfass/health', BfassHealthController::class)->name('bfass.health');
         Route::get('/provisionings', [ProvisioningController::class, 'index'])->name('provisionings.index');
+        Route::get('/provisionings/stats', [ProvisioningController::class, 'stats'])->name('provisionings.stats');
         Route::post('/provisionings', [ProvisioningController::class, 'store'])->name('provisionings.store');
         Route::get('/provisionings/{provisioning}', [ProvisioningController::class, 'show'])->name('provisionings.show');
         Route::put('/provisionings/{provisioning}/bfass-credentials', [ProvisioningController::class, 'updateBfassCredentials'])->name('provisionings.credentials');
+        Route::post('/provisionings/{provisioning}/assign-task', [ProvisioningController::class, 'assignTask'])->name('provisionings.assign_task');
         Route::post('/provisionings/{provisioning}/retry', [ProvisioningController::class, 'retry'])->name('provisionings.retry');
         Route::put('/task-assignments/{assignment}/approve', [TaskAssignmentApprovalController::class, 'approve'])->name('assignments.approve');
         Route::put('/task-assignments/{assignment}/return', [TaskAssignmentApprovalController::class, 'returnAssignment'])->name('assignments.return');
@@ -528,12 +691,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::apiResource('/cable-tracks', CableTrackController::class);
     });
 
-    Route::middleware('can:network.propose')->group(function () {
+    Route::middleware('can:network.propose|network.manage')->group(function () {
         Route::post('/network/route-snap', [NetworkRoutingController::class, 'snapRoute']);
         Route::get('/network/map-layers', [NetworkMapLayerController::class, 'index']);
     });
 
-    // ── Attendance, Devices, & Offices (Field PWA) ─────────────────────────
+    // ── Attendance, Devices, & Offices (Field PWA & Web) ─────────────────────────
     Route::middleware(['can:pwa.access', 'can:attendance.self'])->group(function () {
         Route::post('/devices/register', [DeviceController::class, 'register'])->name('devices.register');
         Route::get('/attendance/today', [AttendanceController::class, 'today'])->name('attendance.today');
@@ -551,30 +714,39 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('can:attendance.manage')->group(function () {
         Route::get('/attendances', [AttendanceController::class, 'adminIndex'])->name('attendances.index');
         Route::get('/attendances/today', [AttendanceController::class, 'adminToday'])->name('attendances.today');
+        Route::get('/attendances/history', [AttendanceController::class, 'history'])->name('attendances.history');
         Route::post('/attendances/{attendance}/review', [AttendanceController::class, 'reviewAttendance'])->name('attendances.review');
         Route::put('/attendances/{user}/{date}', [AttendanceController::class, 'adminAdjust'])->name('attendances.adjust');
         Route::post('/attendances/manual', [AttendanceController::class, 'adminManual'])->name('attendances.manual');
+        Route::post('/attendances/leave', [AttendanceController::class, 'recordLeave'])->name('attendances.leave');
         Route::get('/attendances/recap', [AttendanceController::class, 'adminRecap'])->name('attendances.recap');
         Route::get('/attendances/recap/export', [AttendanceController::class, 'adminRecapExport'])->name('attendances.recap.export');
     });
 
-    Route::middleware('can:settings.manage')->group(function () {
-        // Lokasi Kantor Multi-Cabang & Wi-Fi IP (PRD Final v1.2)
-        Route::get('/office-locations', [OfficeLocationController::class, 'index'])->name('office_locations.index');
+    // Lokasi Kantor Multi-Cabang & Wi-Fi IP (Read-only untuk validasi kehadiran staf PWA/Web)
+    Route::get('/office-locations', [OfficeLocationController::class, 'index'])->name('office_locations.index');
+    Route::get('/office-locations/nearest', [OfficeLocationController::class, 'nearest'])->name('office_locations.nearest');
+    Route::get('/office-locations/{id}', [OfficeLocationController::class, 'show'])->name('office_locations.show');
+
+    // Pengaturan SLA & Jenis Gangguan (Read-only untuk form tiket, PWA, dan perhitungan durasi)
+    Route::get('/sla-settings', [SlaSettingController::class, 'index'])->name('sla_settings.index');
+    Route::get('/complaint-types', [ComplaintTypeController::class, 'index'])->name('complaint_types.index');
+
+    // Operasi manajemen lokasi kantor khusus Admin & Superadmin (bukan Teknisi)
+    Route::middleware('can:settings.manage|attendance.manage')->group(function () {
         Route::post('/office-locations', [OfficeLocationController::class, 'store'])->name('office_locations.store');
-        Route::get('/office-locations/nearest', [OfficeLocationController::class, 'nearest'])->name('office_locations.nearest');
-        Route::get('/office-locations/{id}', [OfficeLocationController::class, 'show'])->name('office_locations.show');
         Route::put('/office-locations/{id}', [OfficeLocationController::class, 'update'])->name('office_locations.update');
         Route::delete('/office-locations/{id}', [OfficeLocationController::class, 'destroy'])->name('office_locations.destroy');
         Route::post('/office-locations/{id}/toggle-incident', [OfficeLocationController::class, 'toggleIncident'])->name('office_locations.toggle_incident');
+    });
 
-        // Pengaturan SLA (PRD Final v1.2)
-        Route::get('/sla-settings', [SlaSettingController::class, 'index'])->name('sla_settings.index');
+    Route::middleware('can:settings.manage')->group(function () {
+
+        // Pengaturan SLA (Mutasi khusus Superadmin)
         Route::put('/sla-settings/{id}', [SlaSettingController::class, 'update'])->name('sla_settings.update');
         Route::post('/sla-settings/batch', [SlaSettingController::class, 'batchUpdate'])->name('sla_settings.batch');
 
-        // Jenis Gangguan (PRD Final v1.2)
-        Route::get('/complaint-types', [ComplaintTypeController::class, 'index'])->name('complaint_types.index');
+        // Jenis Gangguan (Mutasi khusus Superadmin)
         Route::post('/complaint-types', [ComplaintTypeController::class, 'store'])->name('complaint_types.store');
         Route::get('/complaint-types/{id}', [ComplaintTypeController::class, 'show'])->name('complaint_types.show');
         Route::put('/complaint-types/{id}', [ComplaintTypeController::class, 'update'])->name('complaint_types.update');
@@ -599,21 +771,36 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/dispatch-settings', [DispatchController::class, 'updateSettings']);
         Route::get('/admin/dispatch-settings', [DispatchController::class, 'getSettings']);
         Route::put('/admin/dispatch-settings', [DispatchController::class, 'updateSettings']);
-        Route::get('/dispatch/pending', [DispatchController::class, 'getPendingTickets'])->name('dispatch.pending');
-        Route::get('/dispatch/unassigned', [DispatchController::class, 'getPendingTickets'])->name('dispatch.unassigned');
-        Route::get('/dispatch/assignment-logs', [DispatchController::class, 'getAssignmentLogs'])->name('dispatch.logs');
-        Route::get('/assignment-logs', [DispatchController::class, 'getAssignmentLogs']);
-        Route::get('/admin/assignment-logs', [DispatchController::class, 'getAssignmentLogs']);
+
+        // Pengaturan Format Penomoran (PRD v1.4)
+        Route::get('/numbering-settings', [NumberingSettingController::class, 'index'])->name('numbering_settings.index');
+        Route::put('/numbering-settings/{type}', [NumberingSettingController::class, 'update'])->name('numbering_settings.update');
+        Route::post('/numbering-settings/preview', [NumberingSettingController::class, 'preview'])->name('numbering_settings.preview');
+
+        // Pemetaan QA <-> Tim Teknisi (PRD v1.4)
+        Route::get('/qa-team-mappings', [QaTeamMappingController::class, 'index'])->name('qa_team_mappings.index');
+        Route::post('/qa-team-mappings/sync', [QaTeamMappingController::class, 'sync'])->name('qa_team_mappings.sync');
+    });
+
+    // ── Dispatch Operations (Antrean, Penugasan & Log) ────────────────────
+    Route::get('/dispatch/pending', [DispatchController::class, 'getPendingTickets'])->name('dispatch.pending');
+    Route::get('/dispatch/unassigned', [DispatchController::class, 'getPendingTickets'])->name('dispatch.unassigned');
+    Route::get('/dispatch/assignment-logs', [DispatchController::class, 'getAssignmentLogs'])->name('dispatch.logs');
+    Route::get('/assignment-logs', [DispatchController::class, 'getAssignmentLogs']);
+    Route::get('/admin/assignment-logs', [DispatchController::class, 'getAssignmentLogs']);
+    Route::get('/dispatch/tickets/{type}/{id}/unified-detail', [DispatchController::class, 'unifiedDetail'])->name('dispatch.detail');
+    Route::get('/admin/dispatch/tickets/{type}/{id}/unified-detail', [DispatchController::class, 'unifiedDetail']);
+
+    Route::middleware('can:complaints.assign|psb.view|psb.manage')->group(function () {
         Route::post('/dispatch/manual-assign', [DispatchController::class, 'manualAssign'])->name('dispatch.manual_assign');
         Route::post('/dispatch/tickets/{type}/{id}/dispatch-now', [DispatchController::class, 'dispatchNow'])->name('dispatch.now');
-        Route::get('/dispatch/tickets/{type}/{id}/unified-detail', [DispatchController::class, 'unifiedDetail'])->name('dispatch.detail');
     });
 
     // ── Teams Management ──────────────────────────────────────────────────
-    Route::get('/teams/available', [AdminComplaintController::class, 'availableTeams'])->name('teams.available')->middleware('can:complaints.assign');
-    Route::get('/technicians/available', [AdminComplaintController::class, 'availableTechnicians'])->name('technicians.available')->middleware('can:complaints.assign');
+    Route::get('/teams/available', [AdminComplaintController::class, 'availableTeams'])->name('teams.available')->middleware('can:complaints.assign|psb.view|psb.manage');
+    Route::get('/technicians/available', [AdminComplaintController::class, 'availableTechnicians'])->name('technicians.available')->middleware('can:complaints.assign|psb.view|psb.manage');
+    Route::get('/teams', [SuperadminTeamController::class, 'index'])->name('teams.index')->middleware('can:teams.view');
     Route::middleware('can:teams.manage')->group(function () {
-        Route::get('/teams', [SuperadminTeamController::class, 'index'])->name('teams.index');
         Route::post('/teams', [SuperadminTeamController::class, 'store'])->name('teams.store');
         Route::get('/teams/{team}', [SuperadminTeamController::class, 'show'])->name('teams.show');
         Route::put('/teams/{team}', [SuperadminTeamController::class, 'update'])->name('teams.update');

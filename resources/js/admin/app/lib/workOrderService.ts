@@ -23,9 +23,15 @@ export const workOrderService = {
     if (filters?.date) params.date = filters.date;
     if (filters?.search?.trim()) params.search = filters.search.trim();
 
-    const response = await apiClient.get<any>('/work-orders', params);
+    const response = await apiClient.get<any>('/work-orders', { params, unwrap: false });
     
-    const data = Array.isArray(response) ? response : (Array.isArray(response?.data) ? response.data : []);
+    const data = Array.isArray(response)
+      ? response
+      : (Array.isArray(response?.data)
+          ? response.data
+          : (Array.isArray(response?.data?.items)
+              ? response.data.items
+              : (Array.isArray(response?.items) ? response.items : [])));
     return {
       data,
       counts: response?.counts,
@@ -49,7 +55,7 @@ export const workOrderService = {
     if (filters?.team && filters.team !== 'all') params.team = filters.team;
     if (filters?.type && filters.type !== 'all') params.type = filters.type;
 
-    const response = await apiClient.get<any>('/tracking/live-map', params);
+    const response = await apiClient.get<any>('/tracking/live-map', { params });
     
     // Normalize structure
     const data = response && typeof response === 'object' && 'summary' in response ? response : (response?.data || {});
@@ -78,21 +84,27 @@ export const workOrderService = {
     if (filters?.date) params.date = filters.date;
     if (filters?.search?.trim()) params.search = filters.search.trim();
 
-    const response = await apiClient.get<any>('/work-orders', params);
+    const response = await apiClient.get<any>('/work-orders', { params, unwrap: false });
     
-    const data = Array.isArray(response) ? response : (Array.isArray(response?.data) ? response.data : []);
+    const items = Array.isArray(response)
+      ? response
+      : (Array.isArray(response?.items)
+          ? response.items
+          : (Array.isArray(response?.data) ? response.data : []));
+
     const counts = response?.counts || {
-      all: data.length,
-      unassigned: 0,
+      all: items.length,
+      unassigned: items.filter((i: any) => i.tab_category === 'unassigned').length,
       waiting_acceptance: 0,
-      in_progress: 0,
-      needs_review: 0,
-      completed: 0,
+      in_progress: items.filter((i: any) => i.tab_category === 'in_progress').length,
+      needs_review: items.filter((i: any) => i.tab_category === 'needs_review').length,
+      completed: items.filter((i: any) => i.tab_category === 'completed').length,
     };
+
     return {
-      data,
+      data: items,
       counts,
-      total: response?.total ?? data.length,
+      total: response?.total ?? items.length,
     };
   },
 };

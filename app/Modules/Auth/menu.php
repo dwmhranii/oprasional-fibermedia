@@ -62,7 +62,7 @@ return [
         'title' => 'Pengaturan Sistem',
         'icon' => 'Sliders',
         'route' => '/settings/system',
-        'permission' => 'settings.manage',
+        'permission' => 'attendance.view',
         'order' => 2,
         'badge_key' => null,
         'tabs' => [
@@ -82,7 +82,7 @@ return [
                 'key' => 'offices',
                 'title' => 'Lokasi Kantor',
                 'route' => '/settings/offices',
-                'permission' => 'settings.manage',
+                'permission' => 'attendance.view',
             ],
             [
                 'key' => 'holidays',

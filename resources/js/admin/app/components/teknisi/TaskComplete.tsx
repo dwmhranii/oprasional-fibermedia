@@ -57,6 +57,7 @@ export const TaskComplete: React.FC = () => {
     enabled: !!id,
     staleTime: 1000 * 5,
     refetchInterval: 5000,
+    refetchIntervalInBackground: false,
   });
 
   const isReturned = task?.current_assignment?.status === 'returned' || task?.status === 'returned';

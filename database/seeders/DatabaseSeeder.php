@@ -84,6 +84,19 @@ class DatabaseSeeder extends Seeder
             $collector->assignRole('Collector');
         }
 
+        $qa = User::firstOrCreate([
+            'email' => 'qa@example.com',
+        ], [
+            'name' => 'QA Officer',
+            'password' => bcrypt('password'),
+            'phone' => '081200000006',
+            'status' => 'active',
+        ]);
+        if (! $qa->roles()->exists()) {
+            $qa->assignRole('QA/PIC');
+            $qa->assignRole('QA');
+        }
+
         // Removed legacy Teknisi Field, replaced by the new array below.
 
         // New Technician Seed Expansion
@@ -94,6 +107,8 @@ class DatabaseSeeder extends Seeder
             ['name' => 'Teknisi 2 - Team B', 'email' => 'teknisi.b2@fibermedia.test', 'team' => 'Team B', 'phone' => '081200000104'],
             ['name' => 'Teknisi 1 - Team C', 'email' => 'teknisi.c1@fibermedia.test', 'team' => 'Team C', 'phone' => '081200000105'],
             ['name' => 'Teknisi 2 - Team C', 'email' => 'teknisi.c2@fibermedia.test', 'team' => 'Team C', 'phone' => '081200000106'],
+            ['name' => 'Teknisi 1 - Team D', 'email' => 'teknisi.d1@fibermedia.test', 'team' => 'Team D', 'phone' => '081200000107'],
+            ['name' => 'Teknisi 2 - Team D', 'email' => 'teknisi.d2@fibermedia.test', 'team' => 'Team D', 'phone' => '081200000108'],
         ];
 
         foreach ($newTechnicians as $techData) {

@@ -11,7 +11,8 @@ import {
   RotateCw, 
   AlertCircle,
   Inbox,
-  UserCheck
+  UserCheck,
+  Zap
 } from 'lucide-react';
 import { TicketFieldWorkModal } from './TicketFieldWorkModal';
 import { formatPhone } from '@shared/lib/formatters';
@@ -26,6 +27,9 @@ interface TicketItem {
   customer_name: string;
   customer_phone: string;
   customer_address: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  coordinates?: { lat?: number | null; lng?: number | null };
   status: string;
   tab_category?: string;
   assigned_team?: string;
@@ -78,7 +82,12 @@ export const TechnicianWorkOrdersView: React.FC<TechnicianWorkOrdersViewProps> =
 
       if (res.ok) {
         const json = await res.json();
-        const data: TicketItem[] = Array.isArray(json.data) ? json.data : [];
+        const rawItems = Array.isArray(json.data)
+          ? json.data
+          : (Array.isArray(json.data?.items)
+              ? json.data.items
+              : (Array.isArray(json.items) ? json.items : []));
+        const data: TicketItem[] = rawItems;
         setWorkOrders(data);
 
         // Compute counts
@@ -177,6 +186,52 @@ export const TechnicianWorkOrdersView: React.FC<TechnicianWorkOrdersViewProps> =
     }
     return true;
   });
+
+  const getTechOpStatus = (t: TicketItem) => {
+    const s = t.status;
+    if (
+      s === 'rejected' ||
+      s === 'rework' ||
+      s === 'needs_admin' ||
+      (t as any).bast_status === 'rejected_by_admin' ||
+      (t as any).review_status === 'rejected'
+    ) {
+      return {
+        label: 'Ditolak (Reject)',
+        badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+        icon: <AlertCircle className="w-3 h-3 text-rose-400" />,
+      };
+    }
+
+    if (s === 'closed' || s === 'resolved' || s === 'completed' || s === 'qa_approved') {
+      return {
+        label: 'Selesai (Solved)',
+        badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+        icon: <CheckCircle className="w-3 h-3 text-emerald-400" />,
+      };
+    }
+
+    if (
+      s === 'on_the_way' ||
+      s === 'arrived' ||
+      s === 'in_progress' ||
+      s === 'phase1_completed' ||
+      s === 'review_qa' ||
+      t.tab_category === 'in_progress'
+    ) {
+      return {
+        label: 'Sedang Dikerjakan',
+        badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        icon: <Wrench className="w-3 h-3 text-amber-400" />,
+      };
+    }
+
+    return {
+      label: 'Tugas Aktif',
+      badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+      icon: <Zap className="w-3 h-3 text-sky-400 fill-current" />,
+    };
+  };
 
   return (
     <div className="space-y-4">
@@ -316,21 +371,17 @@ export const TechnicianWorkOrdersView: React.FC<TechnicianWorkOrdersViewProps> =
                     </span>
                   </div>
 
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      activeTab === 'new'
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse'
-                        : activeTab === 'in_progress'
-                        ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    }`}
-                  >
-                    {activeTab === 'new'
-                      ? 'Menunggu Diterima'
-                      : activeTab === 'in_progress'
-                      ? 'Dikerjakan'
-                      : 'Selesai'}
-                  </span>
+                  {(() => {
+                    const op = getTechOpStatus(ticket);
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border shadow-2xs ${op.badgeClass}`}
+                      >
+                        {op.icon}
+                        <span>{op.label}</span>
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 {/* Customer Info */}
@@ -348,6 +399,23 @@ export const TechnicianWorkOrdersView: React.FC<TechnicianWorkOrdersViewProps> =
                     <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
                     <span className="leading-relaxed">{ticket.customer_address}</span>
                   </div>
+
+                  {Boolean(ticket.latitude || ticket.coordinates?.lat) && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <span className="font-mono text-[10px] text-slate-300 bg-slate-900/70 px-2 py-0.5 rounded border border-slate-700/60 flex items-center gap-1">
+                        <MapPin className="w-2.5 h-2.5 text-sky-400" />
+                        {ticket.latitude ?? ticket.coordinates?.lat}, {ticket.longitude ?? ticket.coordinates?.lng}
+                      </span>
+                      <a
+                        href={`https://maps.google.com/?q=${ticket.latitude ?? ticket.coordinates?.lat},${ticket.longitude ?? ticket.coordinates?.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[10px] text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-0.5"
+                      >
+                        Buka Peta &rarr;
+                      </a>
+                    </div>
+                  )}
                 </div>
 
                 {/* Auto Reassign Timer Warning in Tab Baru */}

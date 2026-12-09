@@ -31,6 +31,7 @@ import {
 } from '../../lib/validation';
 import { apiClient, ApiError } from '../../lib/api';
 import { submissionToBackendPayload } from '../../lib/mappers';
+import { ConfirmLeave } from '../../../../shared/ui/ConfirmLeave';
 
 interface NewSubmissionFormProps {
   onNavigate: (path: string) => void;
@@ -159,7 +160,7 @@ export const NewSubmissionForm: React.FC<NewSubmissionFormProps> = ({ onNavigate
     const currentStepConfig = steps[currentStep - 1];
     const fieldsToValidate = currentStepConfig.fields as (keyof FormData)[];
 
-    // Special handling for step 2 - check installAddress if sameAsKtp is false
+    // Special handling for step 2 - check installAddress if sameAsKtp is false & mandatory coordinates
     if (currentStep === 2) {
       const sameAsKtp = form.getValues('sameAsKtp');
       if (!sameAsKtp) {
@@ -168,6 +169,11 @@ export const NewSubmissionForm: React.FC<NewSubmissionFormProps> = ({ onNavigate
           form.setError('installAddress', { message: 'Alamat instalasi minimal 10 karakter' });
           return false;
         }
+      }
+      const coords = form.getValues('coordinates');
+      if (!coords || !coords.lat || !coords.lng || (Number(coords.lat) === 0 && Number(coords.lng) === 0)) {
+        toast.error('Titik koordinat lokasi (Maps) pemasangan pelanggan wajib diisi sebelum melanjutkan.');
+        return false;
       }
     }
 
@@ -392,41 +398,43 @@ export const NewSubmissionForm: React.FC<NewSubmissionFormProps> = ({ onNavigate
   if (id && isLoadingSubmission) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] space-y-4">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" style={{ color: '#667eea' }} />
-        <p className="text-gray-500 text-sm">Memuat data pengajuan...</p>
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        <p className="text-muted-foreground text-sm">Memuat data pengajuan...</p>
       </div>
     );
   }
 
   return (
     <div className="max-w-4xl mx-auto pb-28 md:pb-12 space-y-4 md:space-y-6">
+      <ConfirmLeave when={form.formState.isDirty && !isSubmitting} />
+
       {/* Header */}
       <div className="flex items-center space-x-4 mb-8">
         <Button variant="ghost" size="icon" onClick={() => onNavigate('/dashboard')}>
-          <ArrowLeft className="w-5 h-5" />
+          <ArrowLeft className="w-5 h-5 text-muted-foreground" />
         </Button>
         <div>
-          <h1 className="text-3xl font-bold" style={{ color: '#1f2937' }}>
+          <h1 className="text-2xl md:text-3xl font-bold text-foreground">
             {id ? 'Edit Pengajuan Layanan' : 'Pengajuan Baru'}
           </h1>
-          <p style={{ color: '#6b7280' }}>
+          <p className="text-xs text-muted-foreground">
             Langkah {currentStep} dari {totalSteps}
           </p>
         </div>
-        </div>
+      </div>
 
-        {id && existingSubmission?.status === 'need_info' && existingSubmission?.notes && (
-          <Alert className="bg-amber-50 border-amber-200">
-            <AlertTriangle className="h-5 w-5 text-amber-500" />
-            <AlertTitle className="text-amber-800">Perlu Revisi (Info Tambahan)</AlertTitle>
-            <AlertDescription className="text-amber-700 mt-1">
-              <strong>Catatan Admin:</strong> {existingSubmission.notes}
-            </AlertDescription>
-          </Alert>
-        )}
-  
+      {id && existingSubmission?.status === 'need_info' && existingSubmission?.notes && (
+        <Alert className="bg-amber-500/10 border-amber-500/20 text-amber-800 dark:text-amber-300">
+          <AlertTriangle className="h-5 w-5 text-amber-500" />
+          <AlertTitle className="font-bold">Perlu Revisi (Info Tambahan)</AlertTitle>
+          <AlertDescription className="mt-1">
+            <strong>Catatan Admin:</strong> {existingSubmission.notes}
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* Step Indicator */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-3 sm:p-4 shadow-xs space-y-3">
+      <div className="bg-card rounded-2xl border border-border p-3 sm:p-4 shadow-xs space-y-3">
         <div className="flex items-center justify-between">
           {steps.map((step, index) => {
             const Icon = step.icon;

@@ -354,6 +354,9 @@ class GenerateApiTypesCommand extends Command
 
         // 4. Tickets (Tasks & Complaints)
         $types[] = "// ─── TIKET (TASKS & COMPLAINTS) ─────────────────────────────────────────────";
+        $types[] = "export type TicketLifecycleStage = 'unassigned' | 'in_progress' | 'pending_customer' | 'qa_review' | 'admin_approval' | 'completed' | 'cancelled';";
+        $types[] = "export type TicketReviewStatus = 'none' | 'pending' | 'pending_qa' | 'needs_review' | 'approved' | 'expired_to_admin' | 'rework' | 'flagged';";
+        $types[] = "";
         $types[] = "export interface Task {";
         $types[] = "  id: number;";
         $types[] = "  task_number: string;";
@@ -362,8 +365,15 @@ class GenerateApiTypesCommand extends Command
         $types[] = "  customer_name?: string | null;";
         $types[] = "  assigned_team_id?: number | null;";
         $types[] = "  assigned_team_name?: string | null;";
-        $types[] = "  status: 'pending' | 'assigned' | 'in_progress' | 'completed' | 'cancelled' | 'escalated';";
-        $types[] = "  review_status?: 'pending' | 'approved' | 'returned' | 'waived' | null;";
+        $types[] = "  status: 'pending' | 'unassigned' | 'escalated_to_admin' | 'assigned' | 'on_the_way' | 'in_progress' | 'phase_1_submitted' | 'completed' | 'cancelled' | 'failed';";
+        $types[] = "  lifecycle_stage?: TicketLifecycleStage;";
+        $types[] = "  lifecycle_label?: string | null;";
+        $types[] = "  review_status?: TicketReviewStatus | null;";
+        $types[] = "  is_admin_finalized?: boolean;";
+        $types[] = "  is_rework?: boolean;";
+        $types[] = "  is_qa_expired?: boolean;";
+        $types[] = "  qa_deadline_at?: string | null;";
+        $types[] = "  admin_evidence_approvals?: Record<string, any> | null;";
         $types[] = "  scheduled_date?: string | null;";
         $types[] = "  completed_at?: string | null;";
         $types[] = "  notes?: string | null;";
@@ -380,12 +390,21 @@ class GenerateApiTypesCommand extends Command
         $types[] = "  assigned_team_name?: string | null;";
         $types[] = "  category: string;";
         $types[] = "  description: string;";
-        $types[] = "  status: 'open' | 'assigned' | 'in_progress' | 'resolved' | 'closed' | 'escalated';";
+        $types[] = "  status: 'open' | 'unassigned' | 'escalated_to_admin' | 'assigned' | 'in_progress' | 'phase_1_completed' | 'pending_customer' | 'resolved' | 'closed' | 'cancelled' | 'reopened';";
+        $types[] = "  lifecycle_stage?: TicketLifecycleStage;";
+        $types[] = "  lifecycle_label?: string | null;";
+        $types[] = "  is_admin_finalized?: boolean;";
+        $types[] = "  is_rework?: boolean;";
+        $types[] = "  is_qa_expired?: boolean;";
+        $types[] = "  is_sla_paused?: boolean;";
+        $types[] = "  sla_pause_reason_type?: 'customer' | 'validation' | null;";
+        $types[] = "  qa_deadline_at?: string | null;";
         $types[] = "  is_mass_outage: boolean;";
         $types[] = "  affected_element_type?: 'odc' | 'odp' | 'cable' | null;";
         $types[] = "  affected_element_id?: number | null;";
         $types[] = "  affected_customers_count?: number;";
-        $types[] = "  review_status?: 'pending' | 'approved' | 'returned' | 'waived' | null;";
+        $types[] = "  review_status?: TicketReviewStatus | null;";
+        $types[] = "  admin_evidence_approvals?: Record<string, any> | null;";
         $types[] = "  created_at?: string | null;";
         $types[] = "  resolved_at?: string | null;";
         $types[] = "}";

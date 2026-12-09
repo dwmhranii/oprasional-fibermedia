@@ -7,6 +7,8 @@ import { Button } from '../../ui/button';
 import { MapPin, Loader2, Navigation } from 'lucide-react';
 import { toast } from 'sonner';
 import { CustomerMap } from '../../maps/CustomerMap';
+import { parseGoogleMapsCoordinates } from '../../../../../shared/utils/googleMapsParser';
+import { MESSAGES } from '../../../../../shared/i18n/id';
 import {
     Select,
     SelectContent,
@@ -42,6 +44,17 @@ export const AddressStep: React.FC<AddressStepProps> = ({ form }) => {
     const ktpAddress = form.watch('ktpAddress');
     
     const [isLocating, setIsLocating] = useState(false);
+    const [mapsSharelockUrl, setMapsSharelockUrl] = useState('');
+
+    const handleMapsUrlChange = (val: string) => {
+        setMapsSharelockUrl(val);
+        const parsed = parseGoogleMapsCoordinates(val);
+        if (parsed) {
+            form.setValue('coordinates.lat', parsed.lat, { shouldValidate: true });
+            form.setValue('coordinates.lng', parsed.lng, { shouldValidate: true });
+            toast.success(`Titik koordinat berhasil diekstrak dari Maps (${parsed.lat.toFixed(6)}, ${parsed.lng.toFixed(6)})`);
+        }
+    };
 
     const handleGetLocation = () => {
         if (!window.isSecureContext && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
@@ -377,9 +390,11 @@ export const AddressStep: React.FC<AddressStepProps> = ({ form }) => {
                 />
 
                 {/* Map Implementation */}
-                <div className="space-y-2">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
-                        <FormLabel>Lokasi Koordinat Pemasangan (Opsional)</FormLabel>
+                <div className="space-y-3 p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/30">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <FormLabel className="font-semibold">
+                            Lokasi Koordinat / Maps Pemasangan <span className="text-red-500">*</span>
+                        </FormLabel>
                         <Button 
                             type="button" 
                             variant="outline" 
@@ -391,6 +406,41 @@ export const AddressStep: React.FC<AddressStepProps> = ({ form }) => {
                             {isLocating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Navigation className="w-4 h-4 mr-2" />}
                             {isLocating ? 'Mencari Lokasi...' : 'Gunakan Lokasi Saya'}
                         </Button>
+                    </div>
+                    <div className="space-y-1.5">
+                        <label className="block text-xs font-medium text-slate-700">
+                            {MESSAGES.mapsSharelockLabel}
+                        </label>
+                        <Input
+                            value={mapsSharelockUrl}
+                            onChange={(e) => handleMapsUrlChange(e.target.value)}
+                            placeholder={MESSAGES.mapsSharelockPlaceholder}
+                            className="text-xs bg-white"
+                        />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                        <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">Latitude *</label>
+                            <Input
+                                type="number"
+                                step="any"
+                                value={form.watch('coordinates.lat') || ''}
+                                onChange={(e) => form.setValue('coordinates.lat', parseFloat(e.target.value) || 0)}
+                                placeholder="-8.113200"
+                                className="text-xs font-mono bg-white"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">Longitude *</label>
+                            <Input
+                                type="number"
+                                step="any"
+                                value={form.watch('coordinates.lng') || ''}
+                                onChange={(e) => form.setValue('coordinates.lng', parseFloat(e.target.value) || 0)}
+                                placeholder="112.641500"
+                                className="text-xs font-mono bg-white"
+                            />
+                        </div>
                     </div>
                     <CustomerMap 
                         lat={form.watch('coordinates.lat')}

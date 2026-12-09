@@ -1,8 +1,8 @@
-export type UserRole = 'teknisi' | 'sales' | 'collector' | 'admin' | 'superadmin';
+export type UserRole = 'teknisi' | 'sales' | 'collector' | 'admin' | 'superadmin' | 'qa';
 
 export type ThemeMode = 'dark' | 'day';
 
-export type AccentPreset = 'cyan' | 'cobalt' | 'emerald' | 'indigo' | 'amber';
+export type AccentPreset = 'red' | 'amber' | 'emerald' | 'cobalt' | 'purple' | 'cyan' | 'indigo';
 
 export interface AccentThemeConfig {
   id: AccentPreset;
@@ -99,6 +99,7 @@ export type TicketStatus =
   | 'accepted'
   | 'on_the_way'
   | 'arrived'
+  | 'in_progress'
   | 'phase1_completed'
   | 'resolved'
   | 'closed'
@@ -175,8 +176,20 @@ export interface WorkOrder {
   odp_port: number;
   status: TicketStatus;
   bast_status?: 'pending_bast' | 'signed_at_location' | 'approved_by_admin' | 'rejected_by_admin';
+  lifecycle_stage?: string;
+  lifecycle_label?: string;
+  review_tier?: string;
+  is_admin_finalized?: boolean;
+  is_rework?: boolean;
+  is_flagged?: boolean;
+  is_qa_waiting?: boolean;
+  is_sla_paused?: boolean;
+  sla_pause_reason_type?: 'customer' | 'validation' | null;
+  phase_2_done?: boolean;
+  raw_id?: number;
   assigned_team_id?: number;
   assigned_team_name?: string;
+  assigned_team?: string;
   assigned_at?: string;
   accepted_at?: string;
   accepted_by_id?: number;
@@ -185,6 +198,15 @@ export interface WorkOrder {
   unassigned_since?: string;
   phase1_data?: Phase1Data;
   phase2_requirements: Phase2Requirement[];
+  review_status?: string;
+  review_flags?: string[];
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  review_note?: string;
+  qa_submitted_at?: string;
+  qa_deadline_at?: string;
+  qa_bypassed_timeout?: boolean;
+  is_qa_expired?: boolean;
   customer_rating?: number;
   rating_note?: string;
   history_logs: Array<{
@@ -210,21 +232,45 @@ export interface PsbSubmission {
   city?: string;
   district?: string;
   village?: string;
+  postal_code?: string;
   latitude: number;
   longitude: number;
+  maps_url?: string;
   package_id: number;
   package_name: string;
   package_speed?: number | string;
   package_price: number;
   installation_fee?: number;
+  total_price?: number;
   promo_code?: string;
-  ktp_photo: string;
-  house_photo: string;
+  ktp_photo?: string;
+  kk_photo?: string;
+  house_photo?: string;
+  other_photo?: string;
   ktp_base64?: string;
+  kk_base64?: string;
   house_base64?: string;
+  other_base64?: string;
+  lainnya_base64?: string;
+  documents?: Array<{
+    id?: number | string;
+    document_type: string;
+    original_name?: string;
+    url: string;
+    status?: string;
+    uploaded_at?: string;
+  }>;
   notes?: string;
-  status: 'draft' | 'submitted' | 'admin_validation' | 'scheduled' | 'installed' | 'rejected';
+  validation_notes?: string;
+  rejection_reason?: string;
+  status: 'draft' | 'submitted' | 'admin_validation' | 'need_info' | 'scheduled' | 'installed' | 'rejected';
   created_at: string;
+  timeline?: Array<{
+    status: string;
+    description: string;
+    timestamp: string;
+    actor_name?: string;
+  }>;
 }
 
 export interface CollectorCustomerVisit {
@@ -310,4 +356,15 @@ export interface DispatchSettings {
   max_auto_reassign: number;
   geofence_radius_meters: number; // default 50
   attendance_radius_meters: number; // default 50
+}
+
+export interface PwaNotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  url?: string | null;
+  data: Record<string, any>;
+  read_at: string | null;
+  created_at: string;
 }

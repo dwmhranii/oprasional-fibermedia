@@ -21,7 +21,7 @@ import {
   KeyRound,
   ShieldAlert,
 } from 'lucide-react';
-import type { BrasDevice } from '../../../shared/types/api.generated';
+import type { BrasDevice } from '@shared/types/api.generated';
 
 export const BrasManagement: React.FC = () => {
   const queryClient = useQueryClient();

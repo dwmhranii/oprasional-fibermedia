@@ -1,4 +1,11 @@
 import React, { ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
+
+export interface BreadcrumbItem {
+  label: string;
+  href?: string;
+  onClick?: () => void;
+}
 
 export interface DetailTab {
   id: string;
@@ -7,8 +14,24 @@ export interface DetailTab {
   count?: number;
 }
 
-interface DetailLayoutProps {
-  header?: ReactNode;
+export interface DetailHeaderConfig {
+  breadcrumbs?: BreadcrumbItem[];
+  title?: ReactNode;
+  idBadge?: ReactNode;
+  statusBadge?: ReactNode;
+  slaBadge?: ReactNode;
+  actions?: ReactNode;
+  description?: ReactNode;
+}
+
+export interface DetailLayoutProps {
+  header?: ReactNode | DetailHeaderConfig;
+  title?: string;
+  description?: string;
+  breadcrumb?: BreadcrumbItem[];
+  breadcrumbs?: BreadcrumbItem[];
+  badges?: ReactNode;
+  actions?: ReactNode;
   summaryCards?: ReactNode;
   tabs?: DetailTab[];
   activeTab?: string;
@@ -20,6 +43,12 @@ interface DetailLayoutProps {
 
 export const DetailLayout: React.FC<DetailLayoutProps> = ({
   header,
+  title,
+  description,
+  breadcrumb,
+  breadcrumbs,
+  badges,
+  actions,
   summaryCards,
   tabs,
   activeTab,
@@ -28,9 +57,95 @@ export const DetailLayout: React.FC<DetailLayoutProps> = ({
   sidebar,
   className = '',
 }) => {
+  const renderHeader = () => {
+    if (React.isValidElement(header)) {
+      return header;
+    }
+
+    // If header is an object or top-level props are provided
+    const isHeaderObject = typeof header === 'object' && header !== null && !React.isValidElement(header);
+    const config: DetailHeaderConfig = isHeaderObject
+      ? (header as DetailHeaderConfig)
+      : {
+          title,
+          description,
+          breadcrumbs: breadcrumbs || breadcrumb,
+          actions,
+          statusBadge: badges,
+        };
+
+    const bCrumbs = config.breadcrumbs || breadcrumbs || breadcrumb;
+
+    if (!config.title && !bCrumbs && !config.actions && !config.description) {
+      return null;
+    }
+
+    return (
+      <div className="space-y-3 mb-6">
+        {bCrumbs && bCrumbs.length > 0 && (
+          <nav className="flex items-center space-x-1.5 text-xs text-muted-foreground" aria-label="Breadcrumb">
+            {bCrumbs.map((item, idx) => {
+              const isLast = idx === bCrumbs.length - 1;
+              return (
+                <React.Fragment key={idx}>
+                  {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60 shrink-0" />}
+                  {isLast || (!item.href && !item.onClick) ? (
+                    <span className={isLast ? 'font-medium text-foreground' : 'text-muted-foreground'}>
+                      {item.label}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={item.onClick}
+                      className="hover:text-foreground transition-colors hover:underline focus:outline-none"
+                    >
+                      {item.label}
+                    </button>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </nav>
+        )}
+
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {config.title && (
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                  {config.title}
+                </h1>
+              )}
+              {config.idBadge && (
+                <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">
+                  {config.idBadge}
+                </span>
+              )}
+              {config.statusBadge}
+              {config.slaBadge}
+            </div>
+            {config.description && (
+              <p className="text-sm text-muted-foreground line-clamp-2">
+                {config.description}
+              </p>
+            )}
+          </div>
+
+          {config.actions && (
+            <div className="flex items-center flex-wrap gap-2 sm:self-center shrink-0">
+              {config.actions}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderedHeader = renderHeader();
+
   return (
     <div className={`space-y-6 ${className}`}>
-      {header && <div>{header}</div>}
+      {renderedHeader && <div>{renderedHeader}</div>}
 
       {summaryCards && <div>{summaryCards}</div>}
 

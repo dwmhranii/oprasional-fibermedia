@@ -52,13 +52,13 @@ class OfficeLocationController extends Controller
             'name' => 'required|string|max:150',
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
-            'radius_meters' => 'nullable|integer|min:20|max:1000',
+            'radius_meters' => 'nullable|integer|min:10|max:50000',
             'valid_wifi_ips' => 'nullable|array',
             'valid_wifi_ips.*' => 'string|max:45',
             'is_active' => 'boolean',
         ]);
 
-        $validated['radius_meters'] = max(20, (int) ($validated['radius_meters'] ?? 50));
+        $validated['radius_meters'] = max(10, (int) ($validated['radius_meters'] ?? 50));
         $validated['valid_wifi_ips'] = array_values(array_unique(array_filter($validated['valid_wifi_ips'] ?? [])));
         $validated['is_active'] = $validated['is_active'] ?? true;
 
@@ -100,7 +100,7 @@ class OfficeLocationController extends Controller
             'name' => 'sometimes|string|max:150',
             'latitude' => 'sometimes|numeric|between:-90,90',
             'longitude' => 'sometimes|numeric|between:-180,180',
-            'radius_meters' => 'sometimes|integer|min:20|max:1000',
+            'radius_meters' => 'sometimes|integer|min:10|max:50000',
             'valid_wifi_ips' => 'nullable|array',
             'valid_wifi_ips.*' => 'string|max:45',
             'is_active' => 'sometimes|boolean',

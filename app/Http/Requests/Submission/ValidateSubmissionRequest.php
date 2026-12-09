@@ -33,9 +33,9 @@ class ValidateSubmissionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => 'required|in:approved,rejected,need_info,pending_validation',
+            'status' => 'required|in:approved,rejected,need_info,pending_validation,menunggu_provisioning,ditolak_revisi,ditolak_tanpa_jaringan',
             'validation_notes' => 'nullable|string|required_if:status,need_info',
-            'rejection_reason' => 'nullable|string|required_if:status,rejected',
+            'rejection_reason' => 'nullable|string|required_if:status,rejected|required_if:status,ditolak_revisi|required_if:status,ditolak_tanpa_jaringan',
 
             // Simplified Workflow optional fields
             'technician_id' => 'nullable|exists:users,id',

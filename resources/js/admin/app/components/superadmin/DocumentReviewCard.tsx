@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api';
 import { DocumentItem } from '../../types';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { Badge } from '../ui/badge';
-import { Check, X, Loader2, FileText, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Check, X, Loader2, FileText, CheckCircle2, AlertCircle, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { ImagePreviewModal } from '../ui/ImagePreviewModal';
+import { compressImageFile } from '@shared/cameraHelper';
 
 interface DocumentReviewCardProps {
   document: DocumentItem | any;
+  docType?: 'ktp' | 'kk' | 'rumah' | 'lainnya';
   title: string;
   description: string;
   submissionId: string;
@@ -19,6 +21,7 @@ interface DocumentReviewCardProps {
 
 export const DocumentReviewCard: React.FC<DocumentReviewCardProps> = ({ 
   document, 
+  docType,
   title, 
   description, 
   submissionId,
@@ -26,8 +29,60 @@ export const DocumentReviewCard: React.FC<DocumentReviewCardProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const [isReviewing, setIsReviewing] = useState(false);
-  const [notes, setNotes] = useState(document?.notes || '');
+  const [notes, setNotes] = useState(document?.review_notes || document?.notes || '');
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const uploadMutation = useMutation({
+    mutationFn: async (file: File) => {
+      if (!docType) {
+        throw new Error('Tipe dokumen tidak dikenali.');
+      }
+      let fileToUpload: File = file;
+      if (file.type.startsWith('image/') && file.size > 450 * 1024) {
+        const compressed = await compressImageFile(file, true);
+        let blobToSend = compressed.blob;
+        if (blobToSend.size > 450 * 1024) {
+          const bmp = await createImageBitmap(blobToSend);
+          const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(bmp.width * scale));
+          canvas.height = Math.max(1, Math.round(bmp.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+          bmp.close();
+          blobToSend = await new Promise<Blob>((resolve) =>
+            canvas.toBlob((b) => resolve(b || compressed.blob), 'image/jpeg', 0.65)
+          );
+        }
+        fileToUpload = new File(
+          [blobToSend],
+          file.name.replace(/\.[^.]+$/, '') + '.jpg',
+          { type: 'image/jpeg' }
+        );
+      }
+      const formData = new FormData();
+      formData.append('document_type', docType);
+      formData.append('file', fileToUpload);
+      return apiClient.upload<any>(`/submissions/${submissionId}/upload-document`, formData);
+    },
+    onSuccess: () => {
+      toast.success(`Dokumen ${title} berhasil diunggah.`);
+      queryClient.invalidateQueries({ queryKey: ['adminSubmissions', 'detail', submissionId] });
+      queryClient.invalidateQueries({ queryKey: ['submission', submissionId] });
+    },
+    onError: (err: any) => {
+      const message = err?.response?.data?.message || err?.message || `Gagal mengunggah ${title}.`;
+      toast.error(message);
+    },
+  });
+
+  const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    uploadMutation.mutate(file);
+  };
 
   const mutation = useMutation({
     mutationFn: async ({ status, reviewNotes }: { status: 'approved' | 'rejected', reviewNotes: string }) => {
@@ -40,6 +95,7 @@ export const DocumentReviewCard: React.FC<DocumentReviewCardProps> = ({
     onSuccess: () => {
       toast.success(`Dokumen ${title} berhasil ditinjau`);
       setIsReviewing(false);
+      setIsPreviewOpen(false);
       queryClient.invalidateQueries({ queryKey: ['adminSubmissions', 'detail', submissionId] });
       queryClient.invalidateQueries({ queryKey: ['submission', submissionId] });
     },
@@ -51,12 +107,40 @@ export const DocumentReviewCard: React.FC<DocumentReviewCardProps> = ({
 
   if (!document || !document.url) {
     return (
-      <div className="border rounded-lg p-4 bg-gray-50 flex flex-col justify-between h-32 opacity-50">
+      <div className="border border-border rounded-lg p-4 bg-muted/40 flex flex-col justify-between min-h-32">
         <div>
-          <h4 className="font-semibold text-sm text-gray-700">{title}</h4>
-          <p className="text-xs text-gray-400 mt-1">{description}</p>
+          <h4 className="font-semibold text-sm text-foreground">{title}</h4>
+          <p className="text-xs text-muted-foreground mt-1">{description}</p>
         </div>
-        <p className="text-xs text-gray-400 italic">Belum diunggah</p>
+        <div className="flex items-center justify-between gap-2 pt-3">
+          <p className="text-xs text-muted-foreground italic">Belum diunggah</p>
+          {docType && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/jpg,application/pdf"
+                className="hidden"
+                onChange={handleFileSelected}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs gap-1"
+                disabled={disabled || uploadMutation.isPending}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {uploadMutation.isPending ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Upload className="w-3 h-3" />
+                )}
+                Unggah Berkas
+              </Button>
+            </>
+          )}
+        </div>
       </div>
     );
   }
@@ -79,20 +163,47 @@ export const DocumentReviewCard: React.FC<DocumentReviewCardProps> = ({
         {getStatusBadge()}
       </div>
 
-      <div className="flex gap-2 items-center">
+      <div className="flex flex-wrap gap-2 items-center justify-between">
         <button
           type="button"
           onClick={() => setIsPreviewOpen(true)}
-          className="text-xs font-medium text-indigo-600 hover:text-indigo-800 flex items-center bg-indigo-50 px-2 py-1 rounded"
+          className="text-xs font-medium text-indigo-600 hover:text-indigo-800 flex items-center bg-indigo-50 px-2 py-1 rounded cursor-pointer"
         >
           <FileText className="w-3 h-3 mr-1" />
           Buka Dokumen &#x2197;
         </button>
+
+        {docType && !disabled && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/jpg,application/pdf"
+              className="hidden"
+              onChange={handleFileSelected}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs gap-1"
+              disabled={uploadMutation.isPending}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploadMutation.isPending ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Upload className="w-3 h-3" />
+              )}
+              Unggah Ulang
+            </Button>
+          </>
+        )}
       </div>
 
-      {document.notes && !isReviewing && (
+      {(document.review_notes || document.notes) && !isReviewing && (
         <div className="text-xs text-gray-600 bg-gray-50 p-2 rounded border mt-1">
-          <strong>Catatan:</strong> {document.notes}
+          <strong>Catatan:</strong> {document.review_notes || document.notes}
         </div>
       )}
 
@@ -156,6 +267,49 @@ export const DocumentReviewCard: React.FC<DocumentReviewCardProps> = ({
         onClose={() => setIsPreviewOpen(false)}
         imageUrl={document.url}
         title={`Pratinjau ${title}`}
+        headerBadge={getStatusBadge()}
+        footerExtra={
+          <div className="space-y-2.5">
+            <Textarea
+              placeholder="Catatan peninjauan (opsional, wajib diisi jika menolak dokumen)"
+              className="text-xs min-h-[56px]"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              disabled={mutation.isPending || disabled}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-muted-foreground">
+                {notes.trim().length === 0
+                  ? 'Isi catatan bila ingin menolak dokumen.'
+                  : 'Keputusan akan langsung tersimpan.'}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-xs h-8 text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
+                  onClick={() => mutation.mutate({ status: 'rejected', reviewNotes: notes })}
+                  disabled={mutation.isPending || disabled || notes.trim().length === 0}
+                  title={notes.trim().length === 0 ? 'Catatan wajib diisi untuk menolak dokumen' : 'Tolak dokumen ini'}
+                >
+                  {mutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <X className="w-3.5 h-3.5 mr-1" />}
+                  Tolak
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white"
+                  onClick={() => mutation.mutate({ status: 'approved', reviewNotes: notes })}
+                  disabled={mutation.isPending || disabled}
+                >
+                  {mutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Check className="w-3.5 h-3.5 mr-1" />}
+                  Terima
+                </Button>
+              </div>
+            </div>
+          </div>
+        }
       />
     </div>
   );

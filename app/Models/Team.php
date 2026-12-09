@@ -67,4 +67,10 @@ class Team extends Model
     {
         return $this->hasMany(Complaint::class, 'assigned_team_id');
     }
+
+    public function qaUsers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'qa_team_mappings', 'team_id', 'qa_user_id')
+            ->withTimestamps();
+    }
 }

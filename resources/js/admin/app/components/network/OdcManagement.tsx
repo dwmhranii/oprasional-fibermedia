@@ -18,11 +18,16 @@ import {
   MapPin,
   Check,
 } from 'lucide-react';
-import type { Odc, OperationalStatus } from '../../../shared/types/api.generated';
+import type { Odc, OperationalStatus } from '@shared/types/api.generated';
+import { FilterBar } from '@shared/ui/FilterBar';
+import { useAuth } from '../../context/AuthContext';
 import { NodeStatusChangeModal } from './NodeStatusChangeModal';
 
 export const OdcManagement: React.FC = () => {
   const queryClient = useQueryClient();
+  const { can, isSuperadmin } = useAuth();
+  const canManage = isSuperadmin || can('network.manage');
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
@@ -148,14 +153,14 @@ export const OdcManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Section Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Boxes className="w-7 h-7 text-indigo-600" />
+          <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+            <Boxes className="w-5 h-5 text-primary" />
             Manajemen ODC (Optical Distribution Center)
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
             Kelola data sentral distribusi fiber optik, kapasitas slot ODP, dan status operasional.
           </p>
         </div>
@@ -166,55 +171,52 @@ export const OdcManagement: React.FC = () => {
             size="sm"
             onClick={() => refetch()}
             disabled={isLoading}
+            className="text-xs h-9"
           >
-            <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} />
             Muat Ulang
           </Button>
-          <Button
-            size="sm"
-            onClick={openCreateModal}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white"
-          >
-            <Plus className="w-4 h-4 mr-1.5" />
-            Tambah ODC
-          </Button>
+          {canManage && (
+            <Button
+              size="sm"
+              onClick={openCreateModal}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs h-9"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1.5" />
+              Tambah ODC
+            </Button>
+          )}
         </div>
       </div>
 
       {/* Filter Bar */}
-      <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
-        <CardContent className="p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative flex-1 w-full">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Cari kode ODC, nama, atau alamat..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              className="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="all">Semua Status</option>
-              <option value="normal">Normal</option>
-              <option value="disrupted">Terganggu (Disrupted)</option>
-              <option value="cut">Putus (Cut)</option>
-            </select>
-          </div>
-        </CardContent>
-      </Card>
+      <FilterBar
+        searchQuery={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
+        searchPlaceholder="Cari kode ODC, nama, atau alamat..."
+        onReset={() => {
+          setSearch('');
+          setStatusFilter('all');
+          setPage(1);
+        }}
+      >
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-9 px-3 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+        >
+          <option value="all">Semua Status</option>
+          <option value="normal">Normal</option>
+          <option value="disrupted">Terganggu (Disrupted)</option>
+          <option value="cut">Putus (Cut)</option>
+        </select>
+      </FilterBar>
 
       {/* Grid Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -310,28 +312,30 @@ export const OdcManagement: React.FC = () => {
                     Ubah Status
                   </Button>
 
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => openEditModal(odc)}
-                      className="h-7 w-7 p-0 text-slate-500 hover:text-indigo-600"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        if (confirm(`Hapus ODC ${odc.code}?`)) {
-                          deleteMutation.mutate(odc.id);
-                        }
-                      }}
-                      className="h-7 w-7 p-0 text-slate-500 hover:text-rose-600"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
+                  {canManage && (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openEditModal(odc)}
+                        className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          if (confirm(`Hapus ODC ${odc.code}?`)) {
+                            deleteMutation.mutate(odc.id);
+                          }
+                        }}
+                        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

@@ -40,10 +40,36 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  ADMIN_THEME_PRESETS,
+  getSavedAdminTheme,
+  saveAdminTheme,
+  AdminThemeId,
+  AdminThemePreset,
+} from '../../config/themePresets';
 
 export const Settings: React.FC = () => {
   const { user, updateUser } = useAuth();
   const { theme, setTheme } = useTheme();
+
+  // Sidebar & Navbar Color Theme State
+  const [currentNavTheme, setCurrentNavTheme] = useState<AdminThemePreset>(() => getSavedAdminTheme());
+
+  useEffect(() => {
+    const handleThemeChange = (e: any) => {
+      const themeId = e.detail;
+      const preset = ADMIN_THEME_PRESETS.find((p) => p.id === themeId);
+      if (preset) setCurrentNavTheme(preset);
+    };
+    window.addEventListener('fm-admin:theme-changed', handleThemeChange);
+    return () => window.removeEventListener('fm-admin:theme-changed', handleThemeChange);
+  }, []);
+
+  const handleNavThemeChange = (id: AdminThemeId) => {
+    const updated = saveAdminTheme(id);
+    setCurrentNavTheme(updated);
+    toast.success(`Tema ${updated.name} Berhasil Diterapkan`);
+  };
 
   // Profile Form State
   const [profileData, setProfileData] = useState({
@@ -881,6 +907,75 @@ export const Settings: React.FC = () => {
                   <p className="font-semibold mb-0.5">Akses Cepat di Navbar</p>
                   <p className="text-indigo-700 dark:text-indigo-300">
                     Anda juga dapat mengganti tema secara instan kapan saja melalui tombol ikon Matahari/Bulan yang ada di pojok kanan atas Navbar.
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Pilihan Warna Tema Bilah Samping & Navigasi (5 Warna Tematik Berbeda) */}
+          <Card className="shadow-sm border-gray-200 dark:border-gray-800 dark:bg-gray-900">
+            <CardHeader className="border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40">
+              <CardTitle className="text-lg font-semibold flex items-center text-gray-800 dark:text-gray-100">
+                <Palette className="w-5 h-5 mr-2 text-indigo-600 dark:text-indigo-400" />
+                Warna Tema Bilah Samping & Navigasi
+              </CardTitle>
+              <CardDescription className="dark:text-gray-400">
+                Pilih palet warna untuk membedakan bilah samping (sidebar) dan bilah navigasi atas (navbar) secara tegas dari area kerja sistem.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-6 space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {ADMIN_THEME_PRESETS.map((preset) => {
+                  const isSelected = currentNavTheme.id === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleNavThemeChange(preset.id)}
+                      className={`p-4 rounded-xl border-2 text-left transition-all flex flex-col justify-between h-36 ${
+                        isSelected
+                          ? 'border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/30'
+                          : 'border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700 bg-white dark:bg-gray-800/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className="w-7 h-7 rounded-lg shadow-sm flex items-center justify-center ring-2 ring-black/10"
+                            style={{ backgroundColor: preset.swatchHex }}
+                          />
+                          <span
+                            className="w-4 h-4 rounded-full border border-white/20"
+                            style={{ backgroundColor: preset.sidebarBg }}
+                            title="Warna Latar Sidebar"
+                          />
+                        </div>
+                        {isSelected && (
+                          <span className="p-1 rounded-full bg-indigo-600 text-white">
+                            <Check className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-sm text-gray-900 dark:text-gray-100">
+                          {preset.name}
+                        </h4>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-1">
+                          {preset.subtitle}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 flex items-start gap-3">
+                <Palette className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-slate-600 dark:text-slate-300">
+                  <p className="font-semibold text-gray-900 dark:text-gray-100 mb-0.5">Akses Instan di Navbar</p>
+                  <p>
+                    Anda juga dapat mengganti tema warna bilah samping & navigasi kapan saja langsung dari tombol palet di Navbar atas.
                   </p>
                 </div>
               </div>

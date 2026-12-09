@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api';
@@ -48,11 +48,23 @@ import {
   KeyRound,
   FileText,
   RotateCcw,
+  Hash,
+  Users,
+  Navigation,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { TERMS, ACTIONS, MESSAGES } from '@shared/i18n/id';
+import { NumberingSettingsTab } from './NumberingSettingsTab';
+import { QaTeamMappingTab } from './QaTeamMappingTab';
 
-export type SuperadminSettingTab = 'sla' | 'complaint_types' | 'offices' | 'holidays' | '2fa';
+export type SuperadminSettingTab = 'sla' | 'complaint_types' | 'offices' | 'holidays' | '2fa' | 'numbering' | 'qa_mapping';
+
+// Helper pengurai respon API seragam
+const toDataArray = (res: any): any[] => {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.data)) return res.data;
+  return [];
+};
 
 export const SuperadminSettingsHub: React.FC = () => {
   const location = useLocation();
@@ -65,6 +77,8 @@ export const SuperadminSettingsHub: React.FC = () => {
     if (path.includes('/offices')) return 'offices';
     if (path.includes('/holidays')) return 'holidays';
     if (path.includes('/2fa')) return '2fa';
+    if (path.includes('/numbering')) return 'numbering';
+    if (path.includes('/qa-mapping')) return 'qa_mapping';
     return 'sla';
   };
 
@@ -77,7 +91,7 @@ export const SuperadminSettingsHub: React.FC = () => {
     queryKey: ['superadmin-sla-settings'],
     queryFn: async () => {
       const res = await apiClient.get<any>('/sla-settings');
-      return res?.data || [];
+      return toDataArray(res);
     },
   });
 
@@ -110,7 +124,7 @@ export const SuperadminSettingsHub: React.FC = () => {
     queryKey: ['superadmin-complaint-types'],
     queryFn: async () => {
       const res = await apiClient.get<any>('/complaint-types');
-      return res?.data || [];
+      return toDataArray(res);
     },
   });
 
@@ -175,7 +189,7 @@ export const SuperadminSettingsHub: React.FC = () => {
     queryKey: ['superadmin-offices'],
     queryFn: async () => {
       const res = await apiClient.get<any>('/office-locations');
-      return res?.data || [];
+      return toDataArray(res);
     },
   });
 
@@ -183,10 +197,80 @@ export const SuperadminSettingsHub: React.FC = () => {
   const [isEditingOffice, setIsEditingOffice] = useState(false);
   const [selectedOffice, setSelectedOffice] = useState<any>(null);
   const [officeName, setOfficeName] = useState('');
-  const [officeLat, setOfficeLat] = useState<string>('-8.1132000');
-  const [officeLng, setOfficeLng] = useState<string>('112.6415000');
+  const [officeLat, setOfficeLat] = useState<string>('-8.0820213');
+  const [officeLng, setOfficeLng] = useState<string>('112.6381638');
   const [officeRadius, setOfficeRadius] = useState<number>(50);
   const [officeIps, setOfficeIps] = useState<string>('192.168.1.1, 10.10.0.1');
+  const [detectingGps, setDetectingGps] = useState(false);
+
+  // Pengaturan Jam Shift Absensi Dinamis (GET/PUT /api/dispatch-settings)
+  const { data: shiftSettingsData } = useQuery({
+    queryKey: ['superadmin-shift-settings'],
+    queryFn: async () => {
+      const res = await apiClient.get<any>('/dispatch-settings');
+      return res?.data || res;
+    },
+  });
+
+  const [shiftEnabled, setShiftEnabled] = useState<boolean>(false);
+  const [shiftStartTime, setShiftStartTime] = useState<string>('08:00');
+  const [shiftEndTime, setShiftEndTime] = useState<string>('17:00');
+  const [shiftLateTolerance, setShiftLateTolerance] = useState<number>(0);
+  const [gpsAccuracyTolerance, setGpsAccuracyTolerance] = useState<number>(100);
+
+  useEffect(() => {
+    if (shiftSettingsData) {
+      setShiftEnabled(Boolean(shiftSettingsData.shift_enabled));
+      if (shiftSettingsData.shift_start_time) {
+        setShiftStartTime(String(shiftSettingsData.shift_start_time).slice(0, 5));
+      }
+      if (shiftSettingsData.shift_end_time) {
+        setShiftEndTime(String(shiftSettingsData.shift_end_time).slice(0, 5));
+      }
+      setShiftLateTolerance(Number(shiftSettingsData.shift_late_tolerance_minutes ?? 0));
+      setGpsAccuracyTolerance(Number(shiftSettingsData.gps_accuracy_tolerance_meters ?? 100));
+    }
+  }, [shiftSettingsData]);
+
+  const saveShiftMutation = useMutation({
+    mutationFn: async () => {
+      return await apiClient.put('/dispatch-settings', {
+        shift_enabled: shiftEnabled,
+        shift_start_time: shiftStartTime,
+        shift_end_time: shiftEndTime,
+        shift_late_tolerance_minutes: Number(shiftLateTolerance) || 0,
+        gps_accuracy_tolerance_meters: Math.max(0, Math.min(500, Number(gpsAccuracyTolerance) || 0)),
+      });
+    },
+    onSuccess: (res: any) => {
+      toast.success(res?.message || 'Pengaturan jam shift absensi berhasil disimpan.');
+      queryClient.invalidateQueries({ queryKey: ['superadmin-shift-settings'] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || 'Gagal menyimpan pengaturan jam shift.');
+    },
+  });
+
+  const handleUseCurrentGpsForOffice = () => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      toast.error('Peramban tidak mendukung GPS perangkat.');
+      return;
+    }
+    setDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setOfficeLat(pos.coords.latitude.toFixed(7));
+        setOfficeLng(pos.coords.longitude.toFixed(7));
+        setDetectingGps(false);
+        toast.success(`Koordinat GPS terisi (${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}).`);
+      },
+      () => {
+        setDetectingGps(false);
+        toast.error('Gagal membaca lokasi GPS perangkat. Pastikan izin lokasi diaktifkan.');
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+    );
+  };
 
   const saveOfficeMutation = useMutation({
     mutationFn: async () => {
@@ -239,10 +323,10 @@ export const SuperadminSettingsHub: React.FC = () => {
     setSelectedOffice(null);
     setIsEditingOffice(false);
     setOfficeName('');
-    setOfficeLat('-8.1132000');
-    setOfficeLng('112.6415000');
+    setOfficeLat('-8.0820213');
+    setOfficeLng('112.6381638');
     setOfficeRadius(50);
-    setOfficeIps('192.168.1.1, 10.10.0.1');
+    setOfficeIps('127.0.0.1, ::1, 103.144.82.10, 103.163.80.111, 192.168.1.1, 10.10.0.1');
   };
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -252,7 +336,7 @@ export const SuperadminSettingsHub: React.FC = () => {
     queryKey: ['superadmin-holidays'],
     queryFn: async () => {
       const res = await apiClient.get<any>('/holidays');
-      return res?.data || [];
+      return toDataArray(res);
     },
   });
 
@@ -260,7 +344,7 @@ export const SuperadminSettingsHub: React.FC = () => {
     queryKey: ['superadmin-pause-reasons'],
     queryFn: async () => {
       const res = await apiClient.get<any>('/pause-reasons');
-      return res?.data || [];
+      return toDataArray(res);
     },
   });
 
@@ -307,6 +391,7 @@ export const SuperadminSettingsHub: React.FC = () => {
     queryKey: ['superadmin-2fa-status'],
     queryFn: async () => {
       const res = await apiClient.get<any>('/user/2fa/status');
+      if (res && typeof res === 'object' && 'enabled' in res) return res;
       return res?.data || { enabled: false };
     },
   });
@@ -390,32 +475,65 @@ export const SuperadminSettingsHub: React.FC = () => {
         }}
         className="space-y-6"
       >
-        <TabsList className="bg-muted p-1 rounded-xl h-auto flex flex-wrap gap-1">
-          <TabsTrigger value="sla" className="flex items-center gap-2 py-2 px-4 rounded-lg">
-            <Clock className="w-4 h-4 text-amber-500" />
-            <span>Target Durasi SLA</span>
-          </TabsTrigger>
+        <div className="bg-muted/60 p-1.5 rounded-2xl border border-border shadow-xs overflow-x-auto no-scrollbar">
+          <TabsList className="bg-transparent p-0 h-auto flex items-center gap-1.5 min-w-max">
+            <TabsTrigger
+              value="sla"
+              className="flex items-center gap-2 py-2 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs text-muted-foreground hover:text-foreground"
+            >
+              <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+              <span>Target Durasi SLA</span>
+            </TabsTrigger>
 
-          <TabsTrigger value="complaint_types" className="flex items-center gap-2 py-2 px-4 rounded-lg">
-            <AlertTriangle className="w-4 h-4 text-rose-500" />
-            <span>Jenis Gangguan</span>
-          </TabsTrigger>
+            <TabsTrigger
+              value="complaint_types"
+              className="flex items-center gap-2 py-2 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs text-muted-foreground hover:text-foreground"
+            >
+              <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+              <span>Jenis Gangguan</span>
+            </TabsTrigger>
 
-          <TabsTrigger value="offices" className="flex items-center gap-2 py-2 px-4 rounded-lg">
-            <Building2 className="w-4 h-4 text-blue-500" />
-            <span>Lokasi Kantor & Wi-Fi</span>
-          </TabsTrigger>
+            <TabsTrigger
+              value="offices"
+              className="flex items-center gap-2 py-2 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs text-muted-foreground hover:text-foreground"
+            >
+              <Building2 className="w-4 h-4 text-blue-500 shrink-0" />
+              <span>Lokasi Kantor & Wi-Fi</span>
+            </TabsTrigger>
 
-          <TabsTrigger value="holidays" className="flex items-center gap-2 py-2 px-4 rounded-lg">
-            <Calendar className="w-4 h-4 text-emerald-500" />
-            <span>Hari Libur & Jeda SLA</span>
-          </TabsTrigger>
+            <TabsTrigger
+              value="holidays"
+              className="flex items-center gap-2 py-2 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs text-muted-foreground hover:text-foreground"
+            >
+              <Calendar className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>Hari Libur & Jeda SLA</span>
+            </TabsTrigger>
 
-          <TabsTrigger value="2fa" className="flex items-center gap-2 py-2 px-4 rounded-lg">
-            <ShieldCheck className="w-4 h-4 text-indigo-500" />
-            <span>Keamanan 2FA TOTP</span>
-          </TabsTrigger>
-        </TabsList>
+            <TabsTrigger
+              value="2fa"
+              className="flex items-center gap-2 py-2 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs text-muted-foreground hover:text-foreground"
+            >
+              <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
+              <span>Keamanan 2FA TOTP</span>
+            </TabsTrigger>
+
+            <TabsTrigger
+              value="numbering"
+              className="flex items-center gap-2 py-2 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs text-muted-foreground hover:text-foreground"
+            >
+              <Hash className="w-4 h-4 text-cyan-500 shrink-0" />
+              <span>Format Penomoran</span>
+            </TabsTrigger>
+
+            <TabsTrigger
+              value="qa_mapping"
+              className="flex items-center gap-2 py-2 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs text-muted-foreground hover:text-foreground"
+            >
+              <Users className="w-4 h-4 text-purple-500 shrink-0" />
+              <span>Pemetaan Tim QA</span>
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
         {/* ================================================================= */}
         {/* TAB 1: PENGATURAN SLA */}
@@ -437,11 +555,11 @@ export const SuperadminSettingsHub: React.FC = () => {
             </CardHeader>
 
             <CardContent className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
                 {(slaData || []).map((sla: any) => (
                   <div
                     key={sla.id}
-                    className="p-5 rounded-2xl border border-border bg-card/60 shadow-xs flex flex-col justify-between space-y-4"
+                    className="p-5 rounded-2xl border border-border bg-card/60 shadow-xs flex flex-col justify-between space-y-4 hover:border-primary/40 transition-colors"
                   >
                     <div className="flex items-center justify-between">
                       <Badge
@@ -450,10 +568,14 @@ export const SuperadminSettingsHub: React.FC = () => {
                             ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-300'
                             : sla.priority === 'high'
                             ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-300'
+                            : sla.priority === 'low'
+                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-300'
+                            : sla.priority === 'psb'
+                            ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-300'
                             : 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-300'
                         }`}
                       >
-                        Prioritas {sla.priority_label}
+                        {sla.priority === 'psb' ? sla.priority_label : `Prioritas ${sla.priority_label}`}
                       </Badge>
                       <span className="text-[11px] font-mono text-muted-foreground">
                         {sla.resolution_minutes} menit
@@ -618,18 +740,123 @@ export const SuperadminSettingsHub: React.FC = () => {
         </TabsContent>
 
         {/* ================================================================= */}
-        {/* TAB 3: LOKASI KANTOR & WI-FI */}
+        {/* TAB 3: LOKASI KANTOR, RADIUS & JAM SHIFT ABSENSI */}
         {/* ================================================================= */}
         <TabsContent value="offices" className="space-y-5">
+          {/* Kartu Pengaturan Jam Shift Absensi Dinamis */}
+          <Card className="border-border shadow-xs bg-card">
+            <CardHeader className="border-b border-border bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <CardTitle className="text-base font-bold flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-primary" />
+                  Pengaturan Jam Shift Absensi
+                </CardTitle>
+                <CardDescription className="text-xs text-muted-foreground mt-1">
+                  Atur jam mulai dan berakhir shift secara dinamis. Jika dinonaktifkan, status absensi hanya dicatat sebagai Sudah Absen tanpa perhitungan terlambat.
+                </CardDescription>
+              </div>
+              <Badge
+                variant="outline"
+                className={
+                  shiftEnabled
+                    ? 'bg-emerald-500/10 text-emerald-600 border-emerald-300 text-xs shrink-0'
+                    : 'bg-muted text-muted-foreground border-border text-xs shrink-0'
+                }
+              >
+                {shiftEnabled ? `Shift Aktif (${shiftStartTime} – ${shiftEndTime} WIB)` : 'Mode Bebas Jam (Hanya Sudah Absen)'}
+              </Badge>
+            </CardHeader>
+
+            <CardContent className="p-4 sm:p-5 space-y-4">
+              <label className="flex items-start gap-3 p-3 rounded-xl border border-border bg-muted/20 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={shiftEnabled}
+                  onChange={(e) => setShiftEnabled(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-border accent-primary cursor-pointer"
+                />
+                <div className="space-y-0.5">
+                  <span className="text-xs font-bold text-foreground block">
+                    Aktifkan Jam Shift &amp; Perhitungan Keterlambatan
+                  </span>
+                  <span className="text-[11px] text-muted-foreground block">
+                    Saat nonaktif, karyawan yang melakukan absen masuk langsung berstatus Sudah Absen (0 menit terlambat).
+                  </span>
+                </div>
+              </label>
+
+              <div className={`grid grid-cols-1 sm:grid-cols-3 gap-3 ${!shiftEnabled ? 'opacity-60' : ''}`}>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Jam Mulai Shift (WIB)</Label>
+                  <Input
+                    type="time"
+                    value={shiftStartTime}
+                    onChange={(e) => setShiftStartTime(e.target.value)}
+                    className="text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Jam Berakhir Shift (WIB)</Label>
+                  <Input
+                    type="time"
+                    value={shiftEndTime}
+                    onChange={(e) => setShiftEndTime(e.target.value)}
+                    className="text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Toleransi Terlambat (Menit)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="240"
+                    value={shiftLateTolerance}
+                    onChange={(e) => setShiftLateTolerance(Number(e.target.value))}
+                    className="text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-border grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Toleransi Akurasi GPS Indoor (Meter)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="500"
+                    value={gpsAccuracyTolerance}
+                    onChange={(e) => setGpsAccuracyTolerance(Number(e.target.value))}
+                    className="text-xs font-mono"
+                  />
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    Tambahan batas jarak otomatis (maksimal nilai ini) saat akurasi GPS melebar di dalam ruangan/laptop (misal ±135m). Isi <strong>0</strong> untuk validasi ketat sesuai radius kantor saja.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  onClick={() => saveShiftMutation.mutate()}
+                  disabled={saveShiftMutation.isPending}
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold h-9"
+                >
+                  <Save className="w-3.5 h-3.5 mr-1.5" />
+                  {saveShiftMutation.isPending ? 'Menyimpan...' : 'Simpan Pengaturan Shift'}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card className="border-border shadow-xs bg-card">
             <CardHeader className="border-b border-border bg-muted/20 flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="text-base font-bold flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-blue-500" />
-                  Daftar Titik Kantor & Validasi Wi-Fi Absensi
+                  Daftar Titik Kantor, Radius &amp; Validasi Wi-Fi Absensi
                 </CardTitle>
                 <CardDescription className="text-xs text-muted-foreground mt-1">
-                  Aturan absensi staf kantor: radius maksimal 50 m dan terhubung ke alamat IP Wi-Fi kantor yang sah.
+                  Koordinat titik kantor dan batas jarak radius (meter) dapat diatur secara dinamis sesuai lokasi aktual kantor.
                 </CardDescription>
               </div>
 
@@ -939,6 +1166,20 @@ export const SuperadminSettingsHub: React.FC = () => {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* ================================================================= */}
+        {/* TAB 6: FORMAT PENOMORAN DINAMIS */}
+        {/* ================================================================= */}
+        <TabsContent value="numbering" className="space-y-5">
+          <NumberingSettingsTab />
+        </TabsContent>
+
+        {/* ================================================================= */}
+        {/* TAB 7: PEMETAAN TIM QA */}
+        {/* ================================================================= */}
+        <TabsContent value="qa_mapping" className="space-y-5">
+          <QaTeamMappingTab />
+        </TabsContent>
       </Tabs>
 
       {/* =================================================================== */}
@@ -1087,24 +1328,40 @@ export const SuperadminSettingsHub: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Latitude *</Label>
-                <Input
-                  value={officeLat}
-                  onChange={(e) => setOfficeLat(e.target.value)}
-                  placeholder="-8.1132000"
-                  className="text-xs font-mono"
-                />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold">Koordinat GPS Kantor *</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleUseCurrentGpsForOffice}
+                  disabled={detectingGps}
+                  className="h-7 text-[11px] font-semibold"
+                >
+                  <Navigation className="w-3 h-3 mr-1" />
+                  {detectingGps ? 'Membaca GPS...' : 'Gunakan GPS Lokasi Saya'}
+                </Button>
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Longitude *</Label>
-                <Input
-                  value={officeLng}
-                  onChange={(e) => setOfficeLng(e.target.value)}
-                  placeholder="112.6415000"
-                  className="text-xs font-mono"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Latitude *</Label>
+                  <Input
+                    value={officeLat}
+                    onChange={(e) => setOfficeLat(e.target.value)}
+                    placeholder="-8.0820213"
+                    className="text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Longitude *</Label>
+                  <Input
+                    value={officeLng}
+                    onChange={(e) => setOfficeLng(e.target.value)}
+                    placeholder="112.6381638"
+                    className="text-xs font-mono"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1112,13 +1369,13 @@ export const SuperadminSettingsHub: React.FC = () => {
               <Label className="text-xs font-semibold">Radius Absensi (Meter)</Label>
               <Input
                 type="number"
-                min="20"
-                max="1000"
+                min="10"
+                max="50000"
                 value={officeRadius}
                 onChange={(e) => setOfficeRadius(Number(e.target.value))}
                 className="text-xs"
               />
-              <p className="text-[11px] text-muted-foreground">Bawaan PRD: 50 Meter</p>
+              <p className="text-[11px] text-muted-foreground">Jarak maksimal staf dari titik kantor (10 – 50.000 meter, bawaan 50 meter).</p>
             </div>
 
             <div className="space-y-1.5">

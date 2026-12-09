@@ -36,18 +36,37 @@ class ComplaintAttendanceService
 
         $photoUrl = $this->fileUploadService->getFileUrl($path);
 
-        // Hitung jarak Geofence jika koordinat pelanggan tersedia
+        // Hitung jarak Geofence ketat (<= 15 meter & akurasi <= 15 meter) jika koordinat pelanggan tersedia
         $distance = null;
         $isWithinRadius = true;
+        $targetLat = $complaint->customer_lat ?? $complaint->customer?->latitude;
+        $targetLng = $complaint->customer_lng ?? $complaint->customer?->longitude;
 
-        if ($complaint->customer_lat && $complaint->customer_lng) {
+        if ($targetLat && $targetLng) {
             $distance = $this->calculateDistance(
                 (float) $data['latitude'],
                 (float) $data['longitude'],
-                (float) $complaint->customer_lat,
-                (float) $complaint->customer_lng
+                (float) $targetLat,
+                (float) $targetLng
             );
-            $isWithinRadius = $distance <= 500; // Toleransi radius 500 meter
+            $accuracy = isset($data['accuracy']) ? (float) $data['accuracy'] : null;
+            $isWithinRadius = $distance <= 15.0 && ($accuracy === null || $accuracy <= 15.0);
+
+            if ($distance > 15.0) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'geofence' => [
+                        'Tidak dapat melakukan absensi Tahap 2 di luar lokasi pelanggan. Jarak Anda saat ini '.round($distance, 1).'m (batas toleransi maksimal 15m).',
+                    ],
+                ]);
+            }
+
+            if ($accuracy !== null && $accuracy > 15.0) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'accuracy' => [
+                        'Akurasi sinyal GPS perangkat terlalu lemah (±'.round($accuracy, 1).'m). Wajib akurasi GPS ≤ 15m dan jarak ≤ 15m di lokasi pelanggan.',
+                    ],
+                ]);
+            }
         }
 
         return DB::transaction(function () use ($complaint, $technician, $data, $photoUrl, $distance, $isWithinRadius) {
@@ -105,35 +124,39 @@ class ComplaintAttendanceService
 
             if ($isPhase1Done && $allAttended) {
                 $fromStatus = $complaint->status->value;
+                $lifecycleService = app(TicketLifecycleService::class);
+                $qaEnabled = $lifecycleService->isQaCheckingEnabled();
+                $timeoutMinutes = $lifecycleService->getQaTimeoutMinutes();
 
                 $complaint->update([
                     'phase_2_completed_at' => now(),
-                    'status' => ComplaintStatus::RESOLVED,
-                    'resolved_at' => now(),
+                    'status' => ComplaintStatus::PHASE_1_COMPLETED,
+                    'qa_submitted_at' => $complaint->qa_submitted_at ?? now(),
+                    'qa_deadline_at' => $complaint->qa_deadline_at ?? ($qaEnabled ? now()->addMinutes($timeoutMinutes) : null),
+                    'qa_bypassed_timeout' => false,
+                    'review_status' => in_array($complaint->review_status, ['approved', 'flagged', 'expired_to_admin'], true)
+                        ? $complaint->review_status
+                        : ($qaEnabled ? 'pending_qa' : 'approved'),
                 ]);
 
-                $assignment = $complaint->currentAssignment;
-                if ($assignment) {
-                    $assignment->update([
-                        'status' => 'resolved',
-                        'resolved_at' => now(),
-                    ]);
-                }
+                app(ComplaintSlaService::class)->pauseForValidation($complaint);
 
                 ComplaintLog::create([
                     'complaint_id' => $complaint->id,
                     'from_status' => $fromStatus,
-                    'to_status' => ComplaintStatus::RESOLVED->value,
-                    'action' => 'resolved',
+                    'to_status' => ComplaintStatus::PHASE_1_COMPLETED->value,
+                    'action' => 'phase2_completed',
                     'actor_id' => $technician->id,
                     'actor_role' => 'Teknisi',
-                    'notes' => 'Seluruh anggota tim telah menyelesaikan absensi. Tiket pengaduan berstatus RESOLVED dan menunggu verifikasi Admin.',
+                    'notes' => $qaEnabled
+                        ? 'Seluruh anggota tim telah menyelesaikan absensi Tahap 2. Menunggu Tinjauan 1 QA/PIC (SLA dijeda).'
+                        : 'Seluruh anggota tim telah menyelesaikan absensi Tahap 2. Menunggu Approval Admin (SLA dijeda).',
                 ]);
 
                 if ($complaint->evidence) {
                     event(new ComplaintResolved($complaint, $complaint->evidence));
                 }
-                event(new ComplaintStatusUpdated($complaint, $fromStatus, ComplaintStatus::RESOLVED->value, 'Fase 1 dan 2 selesai'));
+                event(new ComplaintStatusUpdated($complaint, $fromStatus, ComplaintStatus::PHASE_1_COMPLETED->value, 'Tahap 1 dan 2 selesai'));
             }
 
             return $attendance;

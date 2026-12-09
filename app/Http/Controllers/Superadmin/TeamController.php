@@ -125,15 +125,30 @@ class TeamController extends Controller
     {
         $teamName = $team->name;
 
-        // Nonaktifkan semua keanggotaan aktif di team_members
+        $affectedUserIds = TeamMember::where('team_id', $team->id)
+            ->whereNull('left_at')
+            ->pluck('user_id')
+            ->toArray();
+
+        // Nonaktifkan semua keanggotaan aktif di team_members untuk tim yang dihapus
         TeamMember::where('team_id', $team->id)
             ->whereNull('left_at')
             ->update(['left_at' => now()]);
 
-        // Reset kolom legacy users.team
-        User::where('team', $teamName)->update(['team' => null]);
-
         $team->delete();
+
+        // Pulihkan keanggotaan tim sebelumnya bila personel pernah terdaftar di tim aktif lain
+        foreach ($affectedUserIds as $uid) {
+            $prevMembership = TeamMember::where('user_id', $uid)
+                ->where('team_id', '!=', $team->id)
+                ->whereHas('team', fn ($q) => $q->whereNull('deleted_at')->where('is_active', true))
+                ->latest('id')
+                ->first();
+
+            if ($prevMembership) {
+                $prevMembership->update(['left_at' => null]);
+            }
+        }
 
         activity()->causedBy($request->user())->log("Team {$teamName} deleted by {$request->user()->name}");
 

@@ -9,7 +9,7 @@ return [
         'description' => 'Membuka dan melihat statistik ringkasan operasional pada halaman beranda dasbor.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher', 'Teknisi', 'Sales', 'Collector'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher', 'Teknisi', 'Sales', 'Collector', 'QA', 'QA/PIC'],
         'prerequisites' => [],
     ],
     [

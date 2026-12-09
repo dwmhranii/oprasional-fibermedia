@@ -18,7 +18,7 @@ interface CameraCaptureModalProps {
   title: string;
   photoKind: string;
   facingModeDefault?: 'user' | 'environment';
-  onPhotoCaptured: (result: ProcessedPhotoResult) => void;
+  onPhotoCaptured: (result: ProcessedPhotoResult) => void | Promise<any>;
 }
 
 export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
@@ -37,6 +37,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>(facingModeDefault);
   const [capturedResult, setCapturedResult] = useState<ProcessedPhotoResult | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [useFallbackSimulation, setUseFallbackSimulation] = useState<boolean>(false);
 
@@ -171,10 +172,17 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     }
   };
 
-  const handleConfirm = () => {
-    if (capturedResult) {
-      onPhotoCaptured(capturedResult);
-      onClose();
+  const handleConfirm = async () => {
+    if (capturedResult && !isSubmitting) {
+      setIsSubmitting(true);
+      try {
+        await Promise.resolve(onPhotoCaptured(capturedResult));
+        onClose();
+      } catch (err: any) {
+        alert('Gagal menyimpan foto: ' + (err?.message || 'Terjadi kesalahan'));
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -267,18 +275,29 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           {capturedResult ? (
             <>
               <button
+                disabled={isSubmitting}
                 onClick={() => setCapturedResult(null)}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-700 bg-slate-800 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition"
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-700 bg-slate-800 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition disabled:opacity-50"
               >
                 <RefreshCw className="w-4 h-4" />
                 Foto Ulang
               </button>
               <button
+                disabled={isSubmitting}
                 onClick={handleConfirm}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-sky-600 text-xs font-semibold text-white hover:bg-sky-500 shadow-md transition"
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-sky-600 text-xs font-semibold text-white hover:bg-sky-500 shadow-md transition disabled:opacity-50"
               >
-                <Check className="w-4 h-4" />
-                Gunakan Foto Ini
+                {isSubmitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Menyimpan Foto...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Gunakan Foto Ini</span>
+                  </>
+                )}
               </button>
             </>
           ) : (

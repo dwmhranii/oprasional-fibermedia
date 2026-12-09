@@ -55,11 +55,21 @@ import {
   Square,
   DollarSign,
   X,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient, ApiError, API_BASE_URL, getToken } from '../../lib/api';
 import { formatDate, formatCurrency, formatDateOnly } from '../../lib/formatters';
+import { PageHeader } from '../../../../shared/ui/PageHeader';
+import { StatCards, StatItem } from '../../../../shared/ui/StatCards';
+import { FilterBar } from '../../../../shared/ui/FilterBar';
+import { StatusBadge } from '../../../../shared/ui/StatusBadge';
 import { CustomerFormModal } from './CustomerFormModal';
+import { CustomerMapModal } from '../maps/CustomerMapModal';
+import { CustomerDistributionMap } from '../maps/CustomerDistributionMap';
 
 // List 35 Selectable Columns
 export interface ColumnDef {
@@ -107,17 +117,13 @@ export const CustomerManagement: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
-  const isSuperadmin =
-    user?.role === 'superadmin' ||
-    user?.roles?.includes('Superadmin') ||
-    user?.roles?.includes('superadmin');
+  const { user, can } = useAuth();
 
-  const canCreate = isSuperadmin || user?.permissions?.includes('customers.create');
-  const canUpdate = isSuperadmin || user?.permissions?.includes('customers.update');
-  const canDelete = isSuperadmin || user?.permissions?.includes('customers.delete');
-  const canImport = isSuperadmin || user?.permissions?.includes('customers.import');
-  const canExport = isSuperadmin || user?.permissions?.includes('customers.export');
+  const canCreate = can('submissions.create') || can('psb.manage');
+  const canUpdate = can('customers.edit') || can('customers.update');
+  const canDelete = can('customers.delete');
+  const canImport = can('customers.import');
+  const canExport = can('customers.export');
 
   // Search & Filters State
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
@@ -190,6 +196,20 @@ export const CustomerManagement: React.FC = () => {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(15);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [jumpPageInput, setJumpPageInput] = useState<string>('');
+
+  const getPageNumbers = (current: number, last: number): (number | 'ellipsis-left' | 'ellipsis-right')[] => {
+    if (last <= 7) {
+      return Array.from({ length: last }, (_, i) => i + 1);
+    }
+    if (current <= 3) {
+      return [1, 2, 3, 4, 'ellipsis-right', last];
+    }
+    if (current >= last - 2) {
+      return [1, 'ellipsis-left', last - 3, last - 2, last - 1, last];
+    }
+    return [1, 'ellipsis-left', current - 1, current, current + 1, 'ellipsis-right', last];
+  };
 
   // Column Picker State
   const [visibleColumns, setVisibleColumns] = useState<string[]>(
@@ -204,6 +224,8 @@ export const CustomerManagement: React.FC = () => {
   const [newStatus, setNewStatus] = useState<string>('active');
   const [statusNotes, setStatusNotes] = useState('');
   const [customerToDelete, setCustomerToDelete] = useState<any | null>(null);
+  const [mapModalCustomer, setMapModalCustomer] = useState<any | null>(null);
+  const [currentViewMode, setCurrentViewMode] = useState<'table' | 'map'>('table');
 
   // Export & Import States
   const [isExporting, setIsExporting] = useState(false);
@@ -401,6 +423,39 @@ export const CustomerManagement: React.FC = () => {
   const customers = customersData?.data || [];
   const meta = customersData?.meta || { current_page: page, last_page: 1, total: customers.length };
 
+  // Fetch All Customer Map Points (Seluruh pelanggan dengan koordinat GPS untuk peta sebaran)
+  const { data: mapPointsData, isLoading: isLoadingMapPoints } = useQuery({
+    queryKey: [
+      'adminCustomers',
+      'mapPoints',
+      searchTerm,
+      statusFilter,
+      wilayahFilter,
+      serviceTypeFilter,
+      packageFilter,
+      odpFilter,
+      teamFilter,
+      salesFilter,
+      debtOnly,
+    ],
+    queryFn: async () => {
+      const params: Record<string, any> = {};
+      if (searchTerm.trim()) params.search = searchTerm.trim();
+      if (statusFilter !== 'all') params.status = statusFilter;
+      if (wilayahFilter !== 'all') params.wilayah = wilayahFilter;
+      if (serviceTypeFilter !== 'all') params.service_type = serviceTypeFilter;
+      if (packageFilter !== 'all') params.package_id = packageFilter;
+      if (odpFilter !== 'all') params.odp_id = odpFilter;
+      if (teamFilter !== 'all') params.installed_by_team_id = teamFilter;
+      if (salesFilter !== 'all') params.sales_id = salesFilter;
+      if (debtOnly) params.has_debt = 'true';
+
+      const res = await apiClient.get<any>('/customers/map-points', { params });
+      return res?.data?.data || res?.data || res || [];
+    },
+    enabled: currentViewMode === 'map',
+  });
+
   // Status Update Mutation
   const updateStatusMutation = useMutation({
     mutationFn: async ({ id, status, notes }: { id: number | string; status: string; notes: string }) => {
@@ -483,70 +538,84 @@ export const CustomerManagement: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800 dark:text-white flex items-center gap-2">
-            <Users className="w-6 h-6 text-indigo-600" />
-            Kelola Data Pelanggan
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Manajemen 35 kolom data pelanggan, integrasi ODP &amp; ODC, kredensial rahasia, serta ekspor/impor.
-          </p>
-        </div>
+      <PageHeader
+        title="Kelola Data Pelanggan"
+        description="Manajemen 35 kolom data pelanggan, integrasi ODP & ODC, kredensial rahasia, serta ekspor/impor."
+        breadcrumbs={[
+          { label: 'Dasbor', onClick: () => navigate('/dashboard') },
+          { label: 'Pelanggan' },
+        ]}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreate && (
+              <Button
+                onClick={() => navigate('/psb?action=walkin')}
+                className="font-semibold text-xs h-9 shadow-sm"
+                title="Pendaftaran pelanggan baru dipusatkan di menu Pemasangan (PSB)"
+              >
+                <Plus className="w-4 h-4 mr-1.5" /> Pemasangan Baru (PSB)
+              </Button>
+            )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canCreate && (
-            <Button
-              onClick={() => setIsCreateModalOpen(true)}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 text-xs font-semibold"
-            >
-              <Plus className="w-4 h-4" /> Tambah Pelanggan
-            </Button>
-          )}
-
-          <Button
-            variant="outline"
-            onClick={() => setIsColumnPickerOpen(true)}
-            className="flex items-center gap-1.5 text-xs"
-            title="Pilih dari 35 kolom yang ingin ditampilkan"
-          >
-            <Columns className="w-3.5 h-3.5 text-slate-600" />
-            Pilih Kolom ({visibleColumns.length}/35)
-          </Button>
-
-          {canImport && (
             <Button
               variant="outline"
-              onClick={() => setIsImportModalOpen(true)}
-              className="flex items-center gap-1.5 text-xs text-indigo-600 border-indigo-200 hover:bg-indigo-50"
+              onClick={() => setIsColumnPickerOpen(true)}
+              className="text-xs h-9 border-border bg-card text-foreground"
+              title="Pilih dari 35 kolom yang ingin ditampilkan"
             >
-              <Upload className="w-3.5 h-3.5" /> Impor Excel
+              <Columns className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
+              Pilih Kolom ({visibleColumns.length}/35)
             </Button>
-          )}
 
-          {canExport && (
-            <Button
-              variant="outline"
-              onClick={handleExportExcel}
-              disabled={isExporting}
-              className="flex items-center gap-1.5 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50"
-            >
-              {isExporting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              Ekspor Excel (35 Kolom)
-            </Button>
-          )}
-        </div>
-      </div>
+            {canImport && (
+              <Button
+                variant="outline"
+                onClick={() => setIsImportModalOpen(true)}
+                className="text-xs h-9 border-primary/30 text-primary hover:bg-primary/10"
+              >
+                <Upload className="w-3.5 h-3.5 mr-1.5" /> Impor Excel
+              </Button>
+            )}
+
+            {canExport && (
+              <Button
+                variant="outline"
+                onClick={handleExportExcel}
+                disabled={isExporting}
+                className="text-xs h-9 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
+              >
+                {isExporting ? <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Download className="w-3.5 h-3.5 mr-1.5" />}
+                Ekspor Excel (35 Kolom)
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {/* Tab Navigation Satu Pintu Pelanggan */}
       <div className="flex border-b border-border space-x-2">
         <button
           type="button"
-          onClick={() => navigate('/customers')}
-          className="flex items-center space-x-2 px-4 py-2 border-b-2 font-medium text-sm transition-colors border-primary text-primary"
+          onClick={() => setCurrentViewMode('table')}
+          className={`flex items-center space-x-2 px-4 py-2 border-b-2 font-medium text-sm transition-colors ${currentViewMode === 'table'
+            ? 'border-primary text-primary font-bold'
+            : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
         >
           <Users className="w-4 h-4" />
           <span>Daftar Pelanggan</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setCurrentViewMode('map')}
+          className={`flex items-center space-x-2 px-4 py-2 border-b-2 font-medium text-sm transition-colors ${currentViewMode === 'map'
+            ? 'border-primary text-primary font-bold'
+            : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+        >
+          <MapPin className="w-4 h-4" />
+          <span>Peta Sebaran Pelanggan (Leaflet)</span>
         </button>
 
         <button
@@ -560,61 +629,49 @@ export const CustomerManagement: React.FC = () => {
       </div>
 
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="border shadow-xs bg-white">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500">Total Pelanggan</p>
-              <h3 className="text-2xl font-bold text-slate-800 mt-1">{statsData?.total ?? '-'}</h3>
-            </div>
-            <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-              <Users className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border shadow-xs bg-white">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500">Pelanggan Aktif</p>
-              <h3 className="text-2xl font-bold text-emerald-600 mt-1">{statsData?.active ?? '-'}</h3>
-            </div>
-            <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
-              <UserCheck className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border shadow-xs bg-white">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500">Ditangguhkan (Isolir)</p>
-              <h3 className="text-2xl font-bold text-amber-600 mt-1">{statsData?.suspended ?? '-'}</h3>
-            </div>
-            <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
-              <AlertOctagon className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border shadow-xs bg-white">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500">Non-Aktif (Putus)</p>
-              <h3 className="text-2xl font-bold text-rose-600 mt-1">{statsData?.terminated ?? '-'}</h3>
-            </div>
-            <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600">
-              <UserX className="w-5 h-5" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <StatCards
+        items={[
+          {
+            id: 'total',
+            title: 'Total Pelanggan',
+            value: statsData?.total ?? '-',
+            subtitle: 'Semua status pelanggan',
+            icon: Users,
+            variant: 'default',
+          },
+          {
+            id: 'active',
+            title: 'Pelanggan Aktif',
+            value: statsData?.active ?? '-',
+            subtitle: 'Layanan aktif',
+            icon: UserCheck,
+            variant: 'success',
+          },
+          {
+            id: 'suspended',
+            title: 'Terisolir',
+            value: statsData?.suspended ?? '-',
+            subtitle: 'Isolir / ditangguhkan',
+            icon: AlertOctagon,
+            variant: 'warning',
+          },
+          {
+            id: 'terminated',
+            title: 'Berhenti',
+            value: statsData?.terminated ?? '-',
+            subtitle: 'Putus berlangganan',
+            icon: UserX,
+            variant: 'danger',
+          },
+        ]}
+        columns={4}
+      />
 
       {/* Search & Advanced Filters Bar */}
-      <Card className="border shadow-xs bg-white p-4 space-y-3">
+      <div className="p-4 rounded-xl border border-border bg-card shadow-sm space-y-3">
         <div className="flex flex-col md:flex-row gap-3 items-center">
           <div className="relative flex-1 w-full">
-            <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+            <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
             <Input
               placeholder="Cari nama, ID Pelanggan, telepon, username PPPoE, atau ODP..."
               value={searchTerm}
@@ -622,7 +679,7 @@ export const CustomerManagement: React.FC = () => {
                 setSearchTerm(e.target.value);
                 setPage(1);
               }}
-              className="pl-9 text-xs"
+              className="pl-9 text-xs border-border bg-background"
             />
           </div>
 
@@ -631,15 +688,15 @@ export const CustomerManagement: React.FC = () => {
               value={statusFilter}
               onValueChange={handleStatusChange}
             >
-              <SelectTrigger className="w-[140px] text-xs">
+              <SelectTrigger className="w-[140px] text-xs border-border bg-background">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="bg-popover border-border">
                 <SelectItem value="all">Semua Status</SelectItem>
                 <SelectItem value="active">Aktif</SelectItem>
-                <SelectItem value="suspended">Isolir</SelectItem>
-                <SelectItem value="inactive">Non-Aktif</SelectItem>
-                <SelectItem value="terminated">Putus</SelectItem>
+                <SelectItem value="suspended">Terisolir</SelectItem>
+                <SelectItem value="inactive">Tidak Aktif</SelectItem>
+                <SelectItem value="terminated">Berhenti</SelectItem>
               </SelectContent>
             </Select>
 
@@ -650,10 +707,10 @@ export const CustomerManagement: React.FC = () => {
                 setPage(1);
               }}
             >
-              <SelectTrigger className="w-[160px] text-xs">
+              <SelectTrigger className="w-[160px] text-xs border-border bg-background">
                 <SelectValue placeholder="Paket Layanan" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="bg-popover border-border">
                 <SelectItem value="all">Semua Paket</SelectItem>
                 {packagesList.map((pkg) => (
                   <SelectItem key={pkg.id} value={String(pkg.id)}>
@@ -667,9 +724,8 @@ export const CustomerManagement: React.FC = () => {
               variant={debtOnly ? 'default' : 'outline'}
               size="sm"
               onClick={() => handleToggleDebtOnly()}
-              className={`text-xs flex items-center gap-1.5 ${
-                debtOnly ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'text-slate-700'
-              }`}
+              className={`text-xs flex items-center gap-1.5 ${debtOnly ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : 'text-foreground border-border'
+                }`}
             >
               <DollarSign className="w-3.5 h-3.5" />
               Hutang &gt; 0
@@ -679,7 +735,7 @@ export const CustomerManagement: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => setIsFilterDrawerOpen(!isFilterDrawerOpen)}
-              className="text-xs flex items-center gap-1.5 text-slate-600"
+              className="text-xs flex items-center gap-1.5 text-foreground border-border"
             >
               <Filter className="w-3.5 h-3.5" />
               Filter Lanjutan {isFilterDrawerOpen ? '▲' : '▼'}
@@ -893,357 +949,494 @@ export const CustomerManagement: React.FC = () => {
             </div>
           </div>
         )}
-      </Card>
+      </div>
 
-      {/* Customer Table */}
-      <Card className="border shadow-xs bg-white overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider">
-              <tr>
-                {visibleColumns.includes('no') && <th className="p-3 w-12 text-center">No</th>}
-                {visibleColumns.includes('customer_code') && <th className="p-3">ID Pelanggan</th>}
-                {visibleColumns.includes('external_ref') && <th className="p-3">Ref Eksternal</th>}
-                {visibleColumns.includes('name_contact') && <th className="p-3">Nama &amp; Kontak</th>}
-                {visibleColumns.includes('nik_masked') && <th className="p-3">NIK</th>}
-                {visibleColumns.includes('address') && <th className="p-3 min-w-[200px]">Alamat Lengkap</th>}
-                {visibleColumns.includes('coordinates') && <th className="p-3">Koordinat GPS</th>}
-                {visibleColumns.includes('package_price') && <th className="p-3">Paket &amp; Harga</th>}
-                {visibleColumns.includes('service_type') && <th className="p-3">Tipe Layanan</th>}
-                {visibleColumns.includes('bras_name') && <th className="p-3">Server BRAS</th>}
-                {visibleColumns.includes('collector') && <th className="p-3">Kolektor</th>}
-                {visibleColumns.includes('username') && <th className="p-3">Username PPPoE</th>}
-                {visibleColumns.includes('local_address') && <th className="p-3">Local IP</th>}
-                {visibleColumns.includes('remote_address') && <th className="p-3">Remote IP</th>}
-                {visibleColumns.includes('parent_queue') && <th className="p-3">Parent Queue</th>}
-                {visibleColumns.includes('rate_limit') && <th className="p-3">Rate Limit</th>}
-                {visibleColumns.includes('subscribed_at') && <th className="p-3">Tgl Berlangganan</th>}
-                {visibleColumns.includes('odp') && <th className="p-3">ODP &amp; Port</th>}
-                {visibleColumns.includes('status') && <th className="p-3">Status</th>}
-                {visibleColumns.includes('is_online') && <th className="p-3">Koneksi</th>}
-                {visibleColumns.includes('expires_at') && <th className="p-3">Jatuh Tempo</th>}
-                {visibleColumns.includes('debt') && <th className="p-3">Hutang (Rp)</th>}
-                {visibleColumns.includes('wilayah') && <th className="p-3">Wilayah</th>}
-                {visibleColumns.includes('installed_by_team') && <th className="p-3">Tim Pemasang</th>}
-                {visibleColumns.includes('sales_name') && <th className="p-3">Sales</th>}
-                {visibleColumns.includes('onu_index') && <th className="p-3">ONU Index</th>}
-                {visibleColumns.includes('session_uptime') && <th className="p-3">Session Uptime</th>}
-                {visibleColumns.includes('current_ip') && <th className="p-3">IP Terkini</th>}
-                {visibleColumns.includes('current_mac') && <th className="p-3">MAC Address</th>}
-                {visibleColumns.includes('last_online_at') && <th className="p-3">Terakhir Online</th>}
-                {visibleColumns.includes('last_offline_at') && <th className="p-3">Terakhir Offline</th>}
-                {visibleColumns.includes('notes') && <th className="p-3">Catatan</th>}
-                <th className="p-3 text-center w-28">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {isLoading ? (
+      {/* Customer Content: Table vs Map View */}
+      {currentViewMode === 'map' ? (
+        <div className="p-4 rounded-2xl border border-border bg-card shadow-xs">
+          {isLoadingMapPoints ? (
+            <div className="h-[620px] flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+              <RefreshCw className="w-5 h-5 animate-spin text-primary" />
+              <span>Memuat titik sebaran seluruh pelanggan...</span>
+            </div>
+          ) : (
+            <CustomerDistributionMap customers={mapPointsData || []} height="620px" />
+          )}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold uppercase tracking-wider">
                 <tr>
-                  <td colSpan={visibleColumns.length + 1} className="p-8 text-center text-slate-400">
-                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
-                    Memuat data pelanggan...
-                  </td>
+                  {visibleColumns.includes('no') && <th className="p-3 w-12 text-center">No</th>}
+                  {visibleColumns.includes('customer_code') && <th className="p-3">ID Pelanggan</th>}
+                  {visibleColumns.includes('external_ref') && <th className="p-3">Ref Eksternal</th>}
+                  {visibleColumns.includes('name_contact') && <th className="p-3">Nama &amp; Kontak</th>}
+                  {visibleColumns.includes('nik_masked') && <th className="p-3">NIK</th>}
+                  {visibleColumns.includes('address') && <th className="p-3 min-w-[200px]">Alamat Lengkap</th>}
+                  {visibleColumns.includes('coordinates') && <th className="p-3">Koordinat GPS</th>}
+                  {visibleColumns.includes('package_price') && <th className="p-3">Paket &amp; Harga</th>}
+                  {visibleColumns.includes('service_type') && <th className="p-3">Tipe Layanan</th>}
+                  {visibleColumns.includes('bras_name') && <th className="p-3">Server BRAS</th>}
+                  {visibleColumns.includes('collector') && <th className="p-3">Kolektor</th>}
+                  {visibleColumns.includes('username') && <th className="p-3">Username PPPoE</th>}
+                  {visibleColumns.includes('local_address') && <th className="p-3">Local IP</th>}
+                  {visibleColumns.includes('remote_address') && <th className="p-3">Remote IP</th>}
+                  {visibleColumns.includes('parent_queue') && <th className="p-3">Parent Queue</th>}
+                  {visibleColumns.includes('rate_limit') && <th className="p-3">Rate Limit</th>}
+                  {visibleColumns.includes('subscribed_at') && <th className="p-3">Tgl Berlangganan</th>}
+                  {visibleColumns.includes('odp') && <th className="p-3">ODP &amp; Port</th>}
+                  {visibleColumns.includes('status') && <th className="p-3">Status</th>}
+                  {visibleColumns.includes('is_online') && <th className="p-3">Koneksi</th>}
+                  {visibleColumns.includes('expires_at') && <th className="p-3">Jatuh Tempo</th>}
+                  {visibleColumns.includes('debt') && <th className="p-3">Hutang (Rp)</th>}
+                  {visibleColumns.includes('wilayah') && <th className="p-3">Wilayah</th>}
+                  {visibleColumns.includes('installed_by_team') && <th className="p-3">Tim Pemasang</th>}
+                  {visibleColumns.includes('sales_name') && <th className="p-3">Sales</th>}
+                  {visibleColumns.includes('onu_index') && <th className="p-3">ONU Index</th>}
+                  {visibleColumns.includes('session_uptime') && <th className="p-3">Session Uptime</th>}
+                  {visibleColumns.includes('current_ip') && <th className="p-3">IP Terkini</th>}
+                  {visibleColumns.includes('current_mac') && <th className="p-3">MAC Address</th>}
+                  {visibleColumns.includes('last_online_at') && <th className="p-3">Terakhir Online</th>}
+                  {visibleColumns.includes('last_offline_at') && <th className="p-3">Terakhir Offline</th>}
+                  {visibleColumns.includes('notes') && <th className="p-3">Catatan</th>}
+                  <th className="p-3 text-center w-28">Aksi</th>
                 </tr>
-              ) : customers.length === 0 ? (
-                <tr>
-                  <td colSpan={visibleColumns.length + 1} className="p-8 text-center">
-                    <div className="flex flex-col items-center justify-center max-w-md mx-auto space-y-3">
-                      <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-                        <Users className="w-6 h-6" />
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={visibleColumns.length + 1} className="p-8 text-center text-slate-400">
+                      <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" />
+                      Memuat data pelanggan...
+                    </td>
+                  </tr>
+                ) : customers.length === 0 ? (
+                  <tr>
+                    <td colSpan={visibleColumns.length + 1} className="p-8 text-center">
+                      <div className="flex flex-col items-center justify-center max-w-md mx-auto space-y-3">
+                        <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                          <Users className="w-6 h-6" />
+                        </div>
+                        <div className="text-center">
+                          <p className="text-sm font-semibold text-slate-700">
+                            {debtOnly
+                              ? 'Tidak Ada Pelanggan dengan Tunggakan Hutang'
+                              : searchTerm.trim() || statusFilter !== 'all' || wilayahFilter !== 'all' || packageFilter !== 'all' || odpFilter !== 'all' || expiresFrom || expiresTo
+                                ? 'Tidak Ada Data Pelanggan yang Cocok'
+                                : 'Belum Ada Data Pelanggan'}
+                          </p>
+                          <p className="text-xs text-slate-500 mt-1">
+                            {debtOnly
+                              ? 'Filter "Hutang > 0" sedang aktif, tetapi saat ini seluruh 1.552 pelanggan memiliki saldo lunas (Rp 0).'
+                              : 'Coba ubah kata kunci pencarian atau bersihkan filter yang sedang aktif.'}
+                          </p>
+                        </div>
+                        {(debtOnly || searchTerm.trim() || statusFilter !== 'all' || wilayahFilter !== 'all' || serviceTypeFilter !== 'all' || packageFilter !== 'all' || odpFilter !== 'all' || expiresFrom || expiresTo) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={handleResetFilters}
+                            className="text-xs mt-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-medium"
+                          >
+                            Tampilkan Semua Data Pelanggan ({statsData?.total ?? 1552})
+                          </Button>
+                        )}
                       </div>
-                      <div className="text-center">
-                        <p className="text-sm font-semibold text-slate-700">
-                          {debtOnly
-                            ? 'Tidak Ada Pelanggan dengan Tunggakan Hutang'
-                            : searchTerm.trim() || statusFilter !== 'all' || wilayahFilter !== 'all' || packageFilter !== 'all' || odpFilter !== 'all' || expiresFrom || expiresTo
-                            ? 'Tidak Ada Data Pelanggan yang Cocok'
-                            : 'Belum Ada Data Pelanggan'}
-                        </p>
-                        <p className="text-xs text-slate-500 mt-1">
-                          {debtOnly
-                            ? 'Filter "Hutang > 0" sedang aktif, tetapi saat ini seluruh 1.552 pelanggan memiliki saldo lunas (Rp 0).'
-                            : 'Coba ubah kata kunci pencarian atau bersihkan filter yang sedang aktif.'}
-                        </p>
-                      </div>
-                      {(debtOnly || searchTerm.trim() || statusFilter !== 'all' || wilayahFilter !== 'all' || serviceTypeFilter !== 'all' || packageFilter !== 'all' || odpFilter !== 'all' || expiresFrom || expiresTo) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={handleResetFilters}
-                          className="text-xs mt-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-medium"
-                        >
-                          Tampilkan Semua Data Pelanggan ({statsData?.total ?? 1552})
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                customers.map((c: any, idx: number) => {
-                  const rowNumber = (meta.current_page - 1) * perPage + idx + 1;
-                  return (
-                    <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
-                      {visibleColumns.includes('no') && (
-                        <td className="p-3 text-center text-slate-400 font-mono">{rowNumber}</td>
-                      )}
-                      {visibleColumns.includes('customer_code') && (
-                        <td className="p-3 font-mono font-bold text-indigo-600">
-                          <div className="flex items-center gap-1.5">
-                            <span>{c.customer_code}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(c.customer_code)}
-                              className="text-slate-400 hover:text-slate-600"
-                              title="Salin ID"
+                    </td>
+                  </tr>
+                ) : (
+                  customers.map((c: any, idx: number) => {
+                    const rowNumber = (meta.current_page - 1) * perPage + idx + 1;
+                    return (
+                      <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
+                        {visibleColumns.includes('no') && (
+                          <td className="p-3 text-center text-slate-400 font-mono">{rowNumber}</td>
+                        )}
+                        {visibleColumns.includes('customer_code') && (
+                          <td className="p-3 font-mono font-bold text-indigo-600">
+                            <div className="flex items-center gap-1.5">
+                              <span>{c.customer_code}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(c.customer_code)}
+                                className="text-slate-400 hover:text-slate-600"
+                                title="Salin ID"
+                              >
+                                {copiedId === c.customer_code ? (
+                                  <Check className="w-3 h-3 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                        {visibleColumns.includes('external_ref') && (
+                          <td className="p-3 font-mono text-slate-600">{c.external_ref || '-'}</td>
+                        )}
+                        {visibleColumns.includes('name_contact') && (
+                          <td className="p-3">
+                            <span className="font-semibold text-slate-800 block text-xs">{c.name}</span>
+                            <span className="text-[11px] text-slate-500 font-mono flex items-center gap-1 mt-0.5">
+                              <Phone className="w-3 h-3 text-slate-400" /> {c.phone}
+                            </span>
+                          </td>
+                        )}
+                        {visibleColumns.includes('nik_masked') && (
+                          <td className="p-3 font-mono text-slate-600">{c.nik_masked || c.nik || '-'}</td>
+                        )}
+                        {visibleColumns.includes('address') && (
+                          <td className="p-3 text-slate-700 text-xs">
+                            <span className="line-clamp-2">{c.address}</span>
+                          </td>
+                        )}
+                        {visibleColumns.includes('coordinates') && (
+                          <td className="p-3 font-mono text-[11px] text-slate-500">
+                            {c.latitude && c.longitude && Number(c.latitude) !== 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setMapModalCustomer(c)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition-colors font-medium text-[11px] group cursor-pointer"
+                                title="Buka Peta Leaflet Pelanggan"
+                              >
+                                <MapPin className="w-3 h-3 text-indigo-500 group-hover:scale-110 transition-transform" />
+                                <span>{Number(c.latitude).toFixed(4)}, {Number(c.longitude).toFixed(4)}</span>
+                              </button>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                        )}
+                        {visibleColumns.includes('package_price') && (
+                          <td className="p-3">
+                            <span className="font-semibold text-slate-800 block">
+                              {c.package_name || c.package || '-'}
+                            </span>
+                            <span className="text-[11px] text-indigo-600 font-mono">
+                              Rp {Number(c.monthly_price || 0).toLocaleString('id-ID')}
+                            </span>
+                          </td>
+                        )}
+                        {visibleColumns.includes('service_type') && (
+                          <td className="p-3 uppercase font-mono text-[11px] text-slate-700">
+                            {c.service_type || 'PPPoE'}
+                          </td>
+                        )}
+                        {visibleColumns.includes('bras_name') && (
+                          <td className="p-3 text-slate-600">{c.bras_name || '-'}</td>
+                        )}
+                        {visibleColumns.includes('collector') && (
+                          <td className="p-3 text-slate-600">{c.collector || '-'}</td>
+                        )}
+                        {visibleColumns.includes('username') && (
+                          <td className="p-3 font-mono text-slate-700">{c.username || '-'}</td>
+                        )}
+                        {visibleColumns.includes('local_address') && (
+                          <td className="p-3 font-mono text-slate-600">{c.local_address || '-'}</td>
+                        )}
+                        {visibleColumns.includes('remote_address') && (
+                          <td className="p-3 font-mono text-slate-600">{c.remote_address || '-'}</td>
+                        )}
+                        {visibleColumns.includes('parent_queue') && (
+                          <td className="p-3 text-slate-600">{c.parent_queue || '-'}</td>
+                        )}
+                        {visibleColumns.includes('rate_limit') && (
+                          <td className="p-3 font-mono text-slate-600">{c.rate_limit || '-'}</td>
+                        )}
+                        {visibleColumns.includes('subscribed_at') && (
+                          <td className="p-3 text-slate-600">
+                            {c.subscribed_at ? formatDateOnly(c.subscribed_at) : '-'}
+                          </td>
+                        )}
+                        {visibleColumns.includes('odp') && (
+                          <td className="p-3 font-mono text-xs">
+                            <span className="font-bold text-slate-800 block">
+                              {c.odp?.code || c.odp_code || '-'}
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              Port: {c.odp_port || c.odp?.port || '-'}
+                            </span>
+                          </td>
+                        )}
+                        {visibleColumns.includes('status') && (
+                          <td className="p-3">{getStatusBadge(c.status)}</td>
+                        )}
+                        {visibleColumns.includes('is_online') && (
+                          <td className="p-3">
+                            {c.is_online ? (
+                              <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">
+                                Online
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-slate-400 text-[10px]">
+                                Offline
+                              </Badge>
+                            )}
+                          </td>
+                        )}
+                        {visibleColumns.includes('expires_at') && (
+                          <td className="p-3 text-xs font-semibold text-slate-700">
+                            {c.expires_at ? formatDateOnly(c.expires_at) : '-'}
+                          </td>
+                        )}
+                        {visibleColumns.includes('debt') && (
+                          <td className="p-3 font-mono">
+                            <span
+                              className={
+                                Number(c.debt || 0) > 0 ? 'text-rose-600 font-bold' : 'text-slate-600'
+                              }
                             >
-                              {copiedId === c.customer_code ? (
-                                <Check className="w-3 h-3 text-emerald-600" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </button>
+                              Rp {Number(c.debt || 0).toLocaleString('id-ID')}
+                            </span>
+                          </td>
+                        )}
+                        {visibleColumns.includes('wilayah') && (
+                          <td className="p-3 text-slate-600">{c.wilayah || '-'}</td>
+                        )}
+                        {visibleColumns.includes('installed_by_team') && (
+                          <td className="p-3 text-slate-600">{c.installed_by_team_name || '-'}</td>
+                        )}
+                        {visibleColumns.includes('sales_name') && (
+                          <td className="p-3 text-slate-600">{c.sales_name || '-'}</td>
+                        )}
+                        {visibleColumns.includes('onu_index') && (
+                          <td className="p-3 font-mono text-slate-600">{c.onu_index || '-'}</td>
+                        )}
+                        {visibleColumns.includes('session_uptime') && (
+                          <td className="p-3 text-slate-600">{c.session_uptime || '-'}</td>
+                        )}
+                        {visibleColumns.includes('current_ip') && (
+                          <td className="p-3 font-mono text-slate-600">{c.current_ip_address || '-'}</td>
+                        )}
+                        {visibleColumns.includes('current_mac') && (
+                          <td className="p-3 font-mono text-slate-600">{c.current_mac_address || '-'}</td>
+                        )}
+                        {visibleColumns.includes('last_online_at') && (
+                          <td className="p-3 text-slate-500">
+                            {c.last_online_at ? formatDate(c.last_online_at) : '-'}
+                          </td>
+                        )}
+                        {visibleColumns.includes('last_offline_at') && (
+                          <td className="p-3 text-slate-500">
+                            {c.last_offline_at ? formatDate(c.last_offline_at) : '-'}
+                          </td>
+                        )}
+                        {visibleColumns.includes('notes') && (
+                          <td className="p-3 text-slate-500 max-w-xs truncate">{c.notes || '-'}</td>
+                        )}
+
+                        {/* Aksi */}
+                        <td className="p-3 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => navigate(`/customers/${c.id}`)}
+                              className="text-indigo-600 hover:text-indigo-800 p-1.5"
+                              title="Buka Detail Pelanggan"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setMapModalCustomer(c)}
+                              className="text-emerald-600 hover:text-emerald-800 p-1.5"
+                              title="Buka Peta Lokasi (Leaflet)"
+                            >
+                              <MapPin className="w-4 h-4" />
+                            </Button>
+                            {canUpdate && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setSelectedCustomerForStatus(c);
+                                  setNewStatus(c.status || 'active');
+                                  setStatusNotes('');
+                                }}
+                                className="text-slate-500 hover:text-slate-800 p-1.5"
+                                title="Ubah Status"
+                              >
+                                <MoreHorizontal className="w-4 h-4" />
+                              </Button>
+                            )}
+                            {canDelete && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setCustomerToDelete(c)}
+                                className="text-rose-500 hover:text-rose-700 p-1.5"
+                                title="Hapus"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            )}
                           </div>
                         </td>
-                      )}
-                      {visibleColumns.includes('external_ref') && (
-                        <td className="p-3 font-mono text-slate-600">{c.external_ref || '-'}</td>
-                      )}
-                      {visibleColumns.includes('name_contact') && (
-                        <td className="p-3">
-                          <span className="font-semibold text-slate-800 block text-xs">{c.name}</span>
-                          <span className="text-[11px] text-slate-500 font-mono flex items-center gap-1 mt-0.5">
-                            <Phone className="w-3 h-3 text-slate-400" /> {c.phone}
-                          </span>
-                        </td>
-                      )}
-                      {visibleColumns.includes('nik_masked') && (
-                        <td className="p-3 font-mono text-slate-600">{c.nik_masked || c.nik || '-'}</td>
-                      )}
-                      {visibleColumns.includes('address') && (
-                        <td className="p-3 text-slate-700 text-xs">
-                          <span className="line-clamp-2">{c.address}</span>
-                        </td>
-                      )}
-                      {visibleColumns.includes('coordinates') && (
-                        <td className="p-3 font-mono text-[11px] text-slate-500">
-                          {c.latitude && c.longitude ? `${c.latitude}, ${c.longitude}` : '-'}
-                        </td>
-                      )}
-                      {visibleColumns.includes('package_price') && (
-                        <td className="p-3">
-                          <span className="font-semibold text-slate-800 block">
-                            {c.package_name || c.package || '-'}
-                          </span>
-                          <span className="text-[11px] text-indigo-600 font-mono">
-                            Rp {Number(c.monthly_price || 0).toLocaleString('id-ID')}
-                          </span>
-                        </td>
-                      )}
-                      {visibleColumns.includes('service_type') && (
-                        <td className="p-3 uppercase font-mono text-[11px] text-slate-700">
-                          {c.service_type || 'PPPoE'}
-                        </td>
-                      )}
-                      {visibleColumns.includes('bras_name') && (
-                        <td className="p-3 text-slate-600">{c.bras_name || '-'}</td>
-                      )}
-                      {visibleColumns.includes('collector') && (
-                        <td className="p-3 text-slate-600">{c.collector || '-'}</td>
-                      )}
-                      {visibleColumns.includes('username') && (
-                        <td className="p-3 font-mono text-slate-700">{c.username || '-'}</td>
-                      )}
-                      {visibleColumns.includes('local_address') && (
-                        <td className="p-3 font-mono text-slate-600">{c.local_address || '-'}</td>
-                      )}
-                      {visibleColumns.includes('remote_address') && (
-                        <td className="p-3 font-mono text-slate-600">{c.remote_address || '-'}</td>
-                      )}
-                      {visibleColumns.includes('parent_queue') && (
-                        <td className="p-3 text-slate-600">{c.parent_queue || '-'}</td>
-                      )}
-                      {visibleColumns.includes('rate_limit') && (
-                        <td className="p-3 font-mono text-slate-600">{c.rate_limit || '-'}</td>
-                      )}
-                      {visibleColumns.includes('subscribed_at') && (
-                        <td className="p-3 text-slate-600">
-                          {c.subscribed_at ? formatDateOnly(c.subscribed_at) : '-'}
-                        </td>
-                      )}
-                      {visibleColumns.includes('odp') && (
-                        <td className="p-3 font-mono text-xs">
-                          <span className="font-bold text-slate-800 block">
-                            {c.odp?.code || c.odp_code || '-'}
-                          </span>
-                          <span className="text-[11px] text-slate-500">
-                            Port: {c.odp_port || c.odp?.port || '-'}
-                          </span>
-                        </td>
-                      )}
-                      {visibleColumns.includes('status') && (
-                        <td className="p-3">{getStatusBadge(c.status)}</td>
-                      )}
-                      {visibleColumns.includes('is_online') && (
-                        <td className="p-3">
-                          {c.is_online ? (
-                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">
-                              Online
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-slate-400 text-[10px]">
-                              Offline
-                            </Badge>
-                          )}
-                        </td>
-                      )}
-                      {visibleColumns.includes('expires_at') && (
-                        <td className="p-3 text-xs font-semibold text-slate-700">
-                          {c.expires_at ? formatDateOnly(c.expires_at) : '-'}
-                        </td>
-                      )}
-                      {visibleColumns.includes('debt') && (
-                        <td className="p-3 font-mono">
-                          <span
-                            className={
-                              Number(c.debt || 0) > 0 ? 'text-rose-600 font-bold' : 'text-slate-600'
-                            }
-                          >
-                            Rp {Number(c.debt || 0).toLocaleString('id-ID')}
-                          </span>
-                        </td>
-                      )}
-                      {visibleColumns.includes('wilayah') && (
-                        <td className="p-3 text-slate-600">{c.wilayah || '-'}</td>
-                      )}
-                      {visibleColumns.includes('installed_by_team') && (
-                        <td className="p-3 text-slate-600">{c.installed_by_team_name || '-'}</td>
-                      )}
-                      {visibleColumns.includes('sales_name') && (
-                        <td className="p-3 text-slate-600">{c.sales_name || '-'}</td>
-                      )}
-                      {visibleColumns.includes('onu_index') && (
-                        <td className="p-3 font-mono text-slate-600">{c.onu_index || '-'}</td>
-                      )}
-                      {visibleColumns.includes('session_uptime') && (
-                        <td className="p-3 text-slate-600">{c.session_uptime || '-'}</td>
-                      )}
-                      {visibleColumns.includes('current_ip') && (
-                        <td className="p-3 font-mono text-slate-600">{c.current_ip_address || '-'}</td>
-                      )}
-                      {visibleColumns.includes('current_mac') && (
-                        <td className="p-3 font-mono text-slate-600">{c.current_mac_address || '-'}</td>
-                      )}
-                      {visibleColumns.includes('last_online_at') && (
-                        <td className="p-3 text-slate-500">
-                          {c.last_online_at ? formatDate(c.last_online_at) : '-'}
-                        </td>
-                      )}
-                      {visibleColumns.includes('last_offline_at') && (
-                        <td className="p-3 text-slate-500">
-                          {c.last_offline_at ? formatDate(c.last_offline_at) : '-'}
-                        </td>
-                      )}
-                      {visibleColumns.includes('notes') && (
-                        <td className="p-3 text-slate-500 max-w-xs truncate">{c.notes || '-'}</td>
-                      )}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
 
-                      {/* Aksi */}
-                      <td className="p-3 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => navigate(`/customers/${c.id}`)}
-                            className="text-indigo-600 hover:text-indigo-800 p-1.5"
-                            title="Buka Detail Pelanggan"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </Button>
-                          {canUpdate && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setSelectedCustomerForStatus(c);
-                                setNewStatus(c.status || 'active');
-                                setStatusNotes('');
-                              }}
-                              className="text-slate-500 hover:text-slate-800 p-1.5"
-                              title="Ubah Status"
-                            >
-                              <MoreHorizontal className="w-4 h-4" />
-                            </Button>
-                          )}
-                          {canDelete && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setCustomerToDelete(c)}
-                              className="text-rose-500 hover:text-rose-700 p-1.5"
-                              title="Hapus"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+          {/* Server-Side Pagination Bar - Rapi, Responsif & Sejajar */}
+          <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/80 flex flex-col lg:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+            {/* Sisi Kiri: Info Data & Pilihan Baris */}
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 w-full lg:w-auto">
+              <span className="font-medium text-slate-700 whitespace-nowrap">
+                Menampilkan <span className="font-bold text-slate-900">{meta.total > 0 ? (page - 1) * perPage + 1 : 0}–{Math.min(page * perPage, meta.total)}</span> dari <span className="font-bold text-slate-900">{meta.total.toLocaleString('id-ID')}</span> pelanggan
+                <span className="text-slate-400 font-normal ml-1">
+                  (Hal. {meta.current_page} dari {meta.last_page})
+                </span>
+              </span>
+
+              <div className="flex items-center gap-2 pl-3 border-l border-slate-200 whitespace-nowrap">
+                <span className="text-slate-500 font-medium">Baris per halaman:</span>
+                <Select
+                  value={String(perPage)}
+                  onValueChange={(val) => {
+                    setPerPage(Number(val));
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-18 h-8 text-xs bg-white font-semibold border-slate-200">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">10</SelectItem>
+                    <SelectItem value="15">15</SelectItem>
+                    <SelectItem value="25">25</SelectItem>
+                    <SelectItem value="50">50</SelectItem>
+                    <SelectItem value="100">100</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Sisi Kanan: Kontrol Navigasi Halaman & Lompat Halaman */}
+            <div className="flex flex-wrap items-center justify-center lg:justify-end gap-1.5 w-full lg:w-auto">
+              {/* First Page */}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage(1)}
+                className="w-8 h-8 p-0 bg-white border-slate-200 hover:bg-slate-100 disabled:opacity-40"
+                title="Halaman Pertama"
+              >
+                <ChevronsLeft className="w-4 h-4 text-slate-600" />
+              </Button>
+
+              {/* Previous Page */}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="h-8 px-2.5 bg-white border-slate-200 hover:bg-slate-100 disabled:opacity-40 flex items-center gap-1"
+                title="Halaman Sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4 text-slate-600" />
+                <span className="hidden sm:inline text-xs font-medium">Sebelumnya</span>
+              </Button>
+
+              {/* Page Number Buttons */}
+              <div className="flex items-center gap-1">
+                {getPageNumbers(page, meta.last_page).map((item, idx) => {
+                  if (typeof item === 'string') {
+                    return (
+                      <span key={`ellipsis-${idx}`} className="px-1 text-slate-400 select-none font-bold">
+                        ...
+                      </span>
+                    );
+                  }
+                  const isActive = item === page;
+                  return (
+                    <Button
+                      key={`page-${item}`}
+                      variant={isActive ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => setPage(item)}
+                      className={`w-8 h-8 p-0 text-xs font-semibold rounded-lg ${isActive
+                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs border-indigo-600'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                    >
+                      {item}
+                    </Button>
                   );
-                })
+                })}
+              </div>
+
+              {/* Next Page */}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= meta.last_page}
+                onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
+                className="h-8 px-2.5 bg-white border-slate-200 hover:bg-slate-100 disabled:opacity-40 flex items-center gap-1"
+                title="Halaman Selanjutnya"
+              >
+                <span className="hidden sm:inline text-xs font-medium">Selanjutnya</span>
+                <ChevronRight className="w-4 h-4 text-slate-600" />
+              </Button>
+
+              {/* Last Page */}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= meta.last_page}
+                onClick={() => setPage(meta.last_page)}
+                className="w-8 h-8 p-0 bg-white border-slate-200 hover:bg-slate-100 disabled:opacity-40"
+                title="Halaman Terakhir"
+              >
+                <ChevronsRight className="w-4 h-4 text-slate-600" />
+              </Button>
+
+              {/* Quick Page Jump */}
+              {meta.last_page > 5 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const val = parseInt(jumpPageInput, 10);
+                    if (!isNaN(val) && val >= 1 && val <= meta.last_page) {
+                      setPage(val);
+                      setJumpPageInput('');
+                    } else {
+                      toast.error(`Masukkan nomor halaman antara 1 dan ${meta.last_page}`);
+                    }
+                  }}
+                  className="flex items-center gap-1.5 ml-1 pl-2 border-l border-slate-200"
+                >
+                  <span className="text-slate-500 text-xs font-medium">Ke:</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={meta.last_page}
+                    placeholder={String(page)}
+                    value={jumpPageInput}
+                    onChange={(e) => setJumpPageInput(e.target.value)}
+                    className="w-14 h-8 px-1 text-center text-xs bg-white border-slate-200 rounded-lg font-medium"
+                  />
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 px-2.5 text-xs bg-white border-slate-200 text-indigo-600 font-semibold hover:bg-indigo-50 hover:border-indigo-300"
+                  >
+                    Go
+                  </Button>
+                </form>
               )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Server-Side Pagination Bar */}
-        <div className="p-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
-          <div className="flex items-center gap-2">
-            <span>Baris per halaman:</span>
-            <Select
-              value={String(perPage)}
-              onValueChange={(val) => {
-                setPerPage(Number(val));
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-16 h-8 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="15">15</SelectItem>
-                <SelectItem value="25">25</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-              </SelectContent>
-            </Select>
-            <span className="ml-2 text-slate-500">
-              Total {meta.total} pelanggan (Halaman {meta.current_page} dari {meta.last_page})
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="text-xs h-8"
-            >
-              Sebelumnya
-            </Button>
-            <span className="px-2 font-semibold text-slate-800">{page}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page >= meta.last_page}
-              onClick={() => setPage((p) => p + 1)}
-              className="text-xs h-8"
-            >
-              Selanjutnya
-            </Button>
+            </div>
           </div>
         </div>
-      </Card>
+      )}
 
       {/* 35 Column Picker Modal */}
       <Dialog open={isColumnPickerOpen} onOpenChange={setIsColumnPickerOpen}>
@@ -1266,11 +1459,10 @@ export const CustomerManagement: React.FC = () => {
                   key={col.key}
                   type="button"
                   onClick={() => toggleColumn(col.key)}
-                  className={`flex items-center gap-2 p-2 rounded-lg border text-xs text-left transition-colors ${
-                    isChecked
-                      ? 'bg-indigo-50/70 border-indigo-200 text-indigo-900 font-medium'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
+                  className={`flex items-center gap-2 p-2 rounded-lg border text-xs text-left transition-colors ${isChecked
+                    ? 'bg-indigo-50/70 border-indigo-200 text-indigo-900 font-medium'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
                 >
                   {isChecked ? (
                     <CheckSquare className="w-4 h-4 text-indigo-600 shrink-0" />
@@ -1421,8 +1613,8 @@ export const CustomerManagement: React.FC = () => {
                 {isImporting
                   ? 'Memproses...'
                   : isDryRunMode
-                  ? 'Mulai Simulasi (Dry-Run)'
-                  : 'Mulai Impor Pelanggan'}
+                    ? 'Mulai Simulasi (Dry-Run)'
+                    : 'Mulai Impor Pelanggan'}
               </Button>
             </DialogFooter>
           </form>
@@ -1519,6 +1711,13 @@ export const CustomerManagement: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Customer Location Leaflet Map Modal */}
+      <CustomerMapModal
+        isOpen={!!mapModalCustomer}
+        onClose={() => setMapModalCustomer(null)}
+        customer={mapModalCustomer}
+      />
     </div>
   );
 };

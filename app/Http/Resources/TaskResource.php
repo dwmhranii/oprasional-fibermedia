@@ -164,6 +164,7 @@ class TaskResource extends JsonResource
             'completed_at' => $formatDate($this->completed_at),
             'photos' => $photos,
             'customer_signature_url' => $this->customer_signature_path ? Storage::url($this->customer_signature_path) : null,
+            'admin_evidence_approvals' => $this->admin_evidence_approvals ?? [],
             'created_at' => $formatDate($this->created_at),
             'updated_at' => $formatDate($this->updated_at),
             'assigned_team' => $this->assigned_team,

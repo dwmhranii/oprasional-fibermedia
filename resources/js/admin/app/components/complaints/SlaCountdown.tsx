@@ -1,11 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, AlertTriangle, PauseCircle, CheckCircle, XCircle } from 'lucide-react';
+import { MESSAGES } from '../../../../shared/i18n/id';
 
 interface SlaCountdownProps {
   dueAt?: string | null;
   isPaused?: boolean;
+  pauseReasonType?: 'customer' | 'validation' | null;
+  pauseLabel?: string;
   isBreached?: boolean;
   isResolved?: boolean;
+  isAdminFinalized?: boolean;
   isCancelled?: boolean;
   className?: string;
   showProgress?: boolean;
@@ -14,12 +18,16 @@ interface SlaCountdownProps {
 export const SlaCountdown: React.FC<SlaCountdownProps> = ({
   dueAt,
   isPaused = false,
+  pauseReasonType = null,
+  pauseLabel,
   isBreached = false,
   isResolved = false,
+  isAdminFinalized,
   isCancelled = false,
   className = '',
   showProgress = false,
 }) => {
+  const effectiveFinalized = isAdminFinalized !== undefined ? isAdminFinalized : isResolved;
   const [timeLeft, setTimeLeft] = useState<{
     hours: number;
     minutes: number;
@@ -35,7 +43,7 @@ export const SlaCountdown: React.FC<SlaCountdownProps> = ({
   });
 
   useEffect(() => {
-    if (!dueAt || isResolved || isCancelled) return;
+    if (!dueAt || effectiveFinalized || isCancelled) return;
 
     const calculate = () => {
       const now = new Date().getTime();
@@ -77,12 +85,12 @@ export const SlaCountdown: React.FC<SlaCountdownProps> = ({
 
     const interval = setInterval(calculate, 1000);
     return () => clearInterval(interval);
-  }, [dueAt, isPaused, isResolved, isCancelled]);
+  }, [dueAt, isPaused, effectiveFinalized, isCancelled]);
 
   if (isCancelled) {
     return (
-      <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 ${className}`}>
-        <XCircle className="w-3.5 h-3.5 text-slate-400" />
+      <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-muted text-muted-foreground border border-border ${className}`}>
+        <XCircle className="w-3.5 h-3.5 text-muted-foreground" />
         <span>SLA Dibatalkan</span>
       </div>
     );
@@ -90,14 +98,14 @@ export const SlaCountdown: React.FC<SlaCountdownProps> = ({
 
   if (!dueAt) {
     return (
-      <div className={`inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-slate-400 ${className}`}>
+      <div className={`inline-flex items-center gap-1.5 text-xs text-muted-foreground ${className}`}>
         <Clock className="w-3.5 h-3.5" />
         <span>SLA belum ditentukan</span>
       </div>
     );
   }
 
-  if (isResolved) {
+  if (effectiveFinalized) {
     return (
       <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 ${className}`}>
         <CheckCircle className="w-3.5 h-3.5" />
@@ -107,10 +115,25 @@ export const SlaCountdown: React.FC<SlaCountdownProps> = ({
   }
 
   if (isPaused) {
+    const resolvedPauseText =
+      pauseLabel ||
+      (pauseReasonType === 'validation'
+        ? MESSAGES.slaPausedValidation
+        : MESSAGES.slaPausedCustomer);
+
+    if (isBreached && pauseReasonType === 'validation') {
+      return (
+        <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 ${className}`}>
+          <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+          <span>{MESSAGES.slaPausedBreachedValidation}</span>
+        </div>
+      );
+    }
+
     return (
       <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 ${className}`}>
         <PauseCircle className="w-3.5 h-3.5" />
-        <span>SLA Dijeda (Menunggu Pelanggan)</span>
+        <span>{resolvedPauseText}</span>
       </div>
     );
   }

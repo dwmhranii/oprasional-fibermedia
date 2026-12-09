@@ -51,13 +51,13 @@ export async function computeSha256(dataUrl: string): Promise<string> {
 
 /**
  * Draws professional high-contrast dark watermark bar over image canvas
- * and applies image compression (target <= 400 KB, max 1024 KB)
+ * and applies client-side image compression (target <= 2048 KB / 2MB, high resolution, no thumbnail)
  */
 export async function applyWatermarkAndCompress(
   sourceImage: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,
   meta: WatermarkMeta,
   maxDimension: number = 1280,
-  quality: number = 0.72
+  quality: number = 0.82
 ): Promise<ProcessedPhotoResult> {
   const canvas = document.createElement('canvas');
   let srcWidth = (sourceImage as HTMLVideoElement).videoWidth || sourceImage.width;
@@ -149,14 +149,21 @@ export async function applyWatermarkAndCompress(
   const infoText = `Waktu: ${timeString} · ${meta.userName} (${meta.deviceModel || 'Mobile'} #${shortUuid})`;
   ctx.fillText(infoText, leftMargin, currentY);
 
-  // Export to JPEG with target quality
-  let dataUrl = canvas.toDataURL('image/jpeg', quality);
+  // Export to WebP with fallback to JPEG (PRD v1.4 target: WebP/JPEG <= 200 KB, tanpa thumbnail)
+  const isWebpSupported = canvas.toDataURL('image/webp', 0.8).startsWith('data:image/webp');
+  const mimeType = isWebpSupported ? 'image/webp' : 'image/jpeg';
+
+  let dataUrl = canvas.toDataURL(mimeType, Math.min(0.8, quality));
   let sizeKb = Math.round((dataUrl.length * 3) / 4 / 1024);
 
-  // If over 500 KB, recompress slightly
-  if (sizeKb > 500 && quality > 0.5) {
-    dataUrl = canvas.toDataURL('image/jpeg', 0.55);
+  // Jika melebihi 200 KB, optimalkan kualitas kompresi secara bertahap tanpa membuat thumbnail
+  if (sizeKb > 200) {
+    dataUrl = canvas.toDataURL(mimeType, 0.7);
     sizeKb = Math.round((dataUrl.length * 3) / 4 / 1024);
+    if (sizeKb > 200) {
+      dataUrl = canvas.toDataURL(mimeType, 0.58);
+      sizeKb = Math.round((dataUrl.length * 3) / 4 / 1024);
+    }
   }
 
   const hash = await computeSha256(dataUrl);

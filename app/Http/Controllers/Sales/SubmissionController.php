@@ -76,12 +76,56 @@ class SubmissionController extends Controller
 
         $uploadedPaths = [];
 
+        // 0. Blokir pengajuan ganda jika pelanggan (NIK / No. HP) masih memiliki pengajuan / tiket PSB aktif
+        $nikInput = $request->input('nik');
+        $phoneInput = $request->input('phone');
+        if ($nikInput || $phoneInput) {
+            $activeSubmission = Submission::where(function ($q) use ($nikInput, $phoneInput) {
+                if ($nikInput) {
+                    $q->orWhere('nik', $nikInput);
+                }
+                if ($phoneInput) {
+                    $q->orWhere('phone', $phoneInput);
+                }
+            })
+                ->whereNotIn('status', [
+                    SubmissionStatus::REJECTED->value,
+                    SubmissionStatus::REJECTED_REVISION->value,
+                    SubmissionStatus::REJECTED_NO_NETWORK->value,
+                    'cancelled',
+                ])
+                ->where(function ($q) {
+                    $q->whereIn('status', [
+                        SubmissionStatus::PENDING->value,
+                        SubmissionStatus::PENDING_VALIDATION->value,
+                        SubmissionStatus::NEED_INFO->value,
+                    ])
+                        ->orWhereHas('provisioning.tasks', function ($tq) {
+                            $tq->whereNotIn('status', ['completed', 'cancelled']);
+                        });
+                })
+                ->latest('id')
+                ->first();
+
+            if ($activeSubmission) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Tidak dapat membuat pengajuan baru: pelanggan masih memiliki tiket PSB aktif ({$activeSubmission->submission_number}). Selesaikan atau batalkan tiket aktif terlebih dahulu.",
+                    'has_duplicate' => true,
+                    'active_submission_number' => $activeSubmission->submission_number,
+                ], 422);
+            }
+        }
+
         // 1. Cek potensi duplikasi (NIK, telepon, jarak lokasi/alamat)
         $dupResult = $this->duplicateCheckService->check($request->all());
 
         try {
             $submission = DB::transaction(function () use ($request, &$uploadedPaths, $dupResult) {
-                $data = $request->safe()->except(['documents', 'ktp', 'rumah', 'kk', 'lainnya', 'ktp_base64', 'kk_base64', 'rumah_base64']);
+                $data = $request->safe()->except([
+                    'documents', 'ktp', 'rumah', 'house', 'kk', 'lainnya', 'other',
+                    'ktp_base64', 'kk_base64', 'rumah_base64', 'house_base64', 'lainnya_base64', 'other_base64',
+                ]);
                 $data['sales_id'] = Auth::id() ?? $request->input('sales_id');
                 $data['duplicate_warnings'] = $dupResult['warnings'];
 
@@ -141,13 +185,22 @@ class SubmissionController extends Controller
                     }
                 }
 
-                // 3. Berkas Base64 (Kamera PWA)
-                foreach ($docTypes as $docType) {
-                    $base64Field = "{$docType}_base64";
-                    if ($request->filled($base64Field)) {
-                        $handleBase64($request->input($base64Field), $docType);
-                    } elseif ($request->filled($docType) && is_string($request->input($docType)) && str_contains($request->input($docType), 'base64')) {
-                        $handleBase64($request->input($docType), $docType);
+                // 3. Berkas Base64 (Kamera PWA Kompresi maks 2MB)
+                $docAliases = [
+                    'ktp' => ['ktp_base64', 'ktp'],
+                    'kk' => ['kk_base64', 'kk'],
+                    'rumah' => ['rumah_base64', 'house_base64', 'rumah', 'house'],
+                    'lainnya' => ['lainnya_base64', 'other_base64', 'lainnya', 'other'],
+                ];
+                foreach ($docAliases as $docType => $aliases) {
+                    foreach ($aliases as $fieldKey) {
+                        if ($request->filled($fieldKey)) {
+                            $val = $request->input($fieldKey);
+                            if (is_string($val) && (str_contains($val, ';base64,') || strlen($val) > 100)) {
+                                $handleBase64($val, $docType);
+                                break;
+                            }
+                        }
                     }
                 }
 

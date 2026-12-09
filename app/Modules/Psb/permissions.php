@@ -64,7 +64,7 @@ return [
         'description' => 'Mengakses antrean konfigurasi modem ONT dan provisioning sistem.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'QA', 'QA/PIC'],
         'prerequisites' => [],
     ],
     [
@@ -75,7 +75,7 @@ return [
         'description' => 'Memantau pelaksanaan work orders dan status penugasan teknisi.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher', 'QA', 'QA/PIC'],
         'prerequisites' => [],
     ],
     [

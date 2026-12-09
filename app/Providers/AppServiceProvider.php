@@ -24,7 +24,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        if ($this->app->environment('local')) {
+        if ($this->app->environment('local') && config('telescope.enabled')) {
             $this->app->register(\Laravel\Telescope\TelescopeServiceProvider::class);
             $this->app->register(TelescopeServiceProvider::class);
         }
@@ -51,8 +51,23 @@ class AppServiceProvider extends ServiceProvider
             return $user->can('submissions.view') || $user->can('submissions.view_own');
         });
 
+        \Illuminate\Support\Facades\Gate::define('submissions.upload_document', function ($user) {
+            return $user->can('submissions.approve')
+                || $user->can('submissions.create')
+                || $user->can('submissions.update_own')
+                || $user->can('create_submissions');
+        });
+
         \Illuminate\Support\Facades\Gate::define('complaints.view_any_or_own', function ($user) {
             return $user->can('complaints.view') || $user->can('complaints.view_own');
+        });
+
+        \Illuminate\Support\Facades\Gate::define('workorders.view_any_or_assigned', function ($user) {
+            return $user->can('workorders.view')
+                || $user->can('tasks.view_assigned')
+                || $user->can('complaints.view_assigned')
+                || $user->can('view_work_orders')
+                || $user->can('view_assigned_tasks');
         });
 
         Event::listen(

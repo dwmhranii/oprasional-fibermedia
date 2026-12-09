@@ -8,70 +8,72 @@ import { MaintenanceProvider } from './context/MaintenanceContext';
 import { AdminLoginScreen } from './screens/AdminLoginScreen';
 import { LoginPage } from './components/auth/LoginPage';
 import { DashboardLayout } from './components/layout/DashboardLayout';
+import { DashboardErrorBoundary } from './components/common/DashboardErrorBoundary';
 import { NotFound } from './components/error/NotFound';
 import { AccessDenied } from './components/error/AccessDenied';
 import { Toaster, toast } from 'sonner';
 import { PageLoadingSkeleton } from '@shared/ui/PageLoadingSkeleton';
 
 // Route-Based Code Splitting (Lazy Loading) untuk optimasi ukuran bundle
-const AdminDashboard = React.lazy(() => import('./components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard || m.default })));
-const SalesDashboard = React.lazy(() => import('./components/sales/SalesDashboard').then((m) => ({ default: m.SalesDashboard || m.default })));
-const NewSubmissionForm = React.lazy(() => import('./components/sales/NewSubmissionForm').then((m) => ({ default: m.NewSubmissionForm || m.default })));
-const EditSubmissionForm = React.lazy(() => import('./components/sales/EditSubmissionForm').then((m) => ({ default: m.EditSubmissionForm || m.default })));
-const SubmissionList = React.lazy(() => import('./components/sales/SubmissionList').then((m) => ({ default: m.SubmissionList || m.default })));
-const SubmissionDetail = React.lazy(() => import('./components/sales/SubmissionDetail').then((m) => ({ default: m.SubmissionDetail || m.default })));
-const SalesReportPage = React.lazy(() => import('./components/sales/SalesReportPage').then((m) => ({ default: m.SalesReportPage || m.default })));
+const AdminDashboard = React.lazy<React.ComponentType<any>>(() => import('./components/admin/AdminDashboard').then((m: any) => ({ default: m.AdminDashboard || m.default })));
+const SalesDashboard = React.lazy<React.ComponentType<any>>(() => import('./components/sales/SalesDashboard').then((m: any) => ({ default: m.SalesDashboard || m.default })));
+const NewSubmissionForm = React.lazy<React.ComponentType<any>>(() => import('./components/sales/NewSubmissionForm').then((m: any) => ({ default: m.NewSubmissionForm || m.default })));
+const EditSubmissionForm = React.lazy<React.ComponentType<any>>(() => import('./components/sales/EditSubmissionForm').then((m: any) => ({ default: m.EditSubmissionForm || m.default })));
+const SubmissionList = React.lazy<React.ComponentType<any>>(() => import('./components/sales/SubmissionList').then((m: any) => ({ default: m.SubmissionList || m.default })));
+const SubmissionDetail = React.lazy<React.ComponentType<any>>(() => import('./components/sales/SubmissionDetail').then((m: any) => ({ default: m.SubmissionDetail || m.default })));
+const SalesReportPage = React.lazy<React.ComponentType<any>>(() => import('./components/sales/SalesReportPage').then((m: any) => ({ default: m.SalesReportPage || m.default })));
 
 // Pelanggan & Validasi
-const CustomerManagement = React.lazy(() => import('./components/superadmin/CustomerManagement').then((m) => ({ default: m.CustomerManagement || m.default })));
-const CustomerDetail = React.lazy(() => import('./components/superadmin/CustomerDetail').then((m) => ({ default: m.CustomerDetail || m.default })));
-const ProvisioningValidationHub = React.lazy(() => import('./components/superadmin/ProvisioningValidationHub').then((m) => ({ default: m.ProvisioningValidationHub || m.default })));
-const ValidationReview = React.lazy(() => import('./components/superadmin/ValidationReview').then((m) => ({ default: m.ValidationReview || m.default })));
-const ProvisioningCreate = React.lazy(() => import('./components/superadmin/ProvisioningCreate').then((m) => ({ default: m.ProvisioningCreate || m.default })));
-const ProvisioningDetail = React.lazy(() => import('./components/superadmin/ProvisioningDetail').then((m) => ({ default: m.ProvisioningDetail || m.default })));
-const AdminTaskDetail = React.lazy(() => import('./components/superadmin/TaskDetail').then((m) => ({ default: m.TaskDetail || m.default })));
+const CustomerManagement = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/CustomerManagement').then((m: any) => ({ default: m.CustomerManagement || m.default })));
+const CustomerDetail = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/CustomerDetail').then((m: any) => ({ default: m.CustomerDetail || m.default })));
+const ProvisioningValidationHub = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/ProvisioningValidationHub').then((m: any) => ({ default: m.ProvisioningValidationHub || m.default })));
+const ValidationReview = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/ValidationReview').then((m: any) => ({ default: m.ValidationReview || m.default })));
+const ProvisioningCreate = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/ProvisioningCreate').then((m: any) => ({ default: m.ProvisioningCreate || m.default })));
+const ProvisioningDetail = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/ProvisioningDetail').then((m: any) => ({ default: m.ProvisioningDetail || m.default })));
+const AdminTaskDetail = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/TaskDetail').then((m: any) => ({ default: m.TaskDetail || m.default })));
 
 // Operasional
-const ComplaintDashboard = React.lazy(() => import('./components/complaints/ComplaintDashboard').then((m) => ({ default: m.ComplaintDashboard || m.default })));
-const ComplaintCreateForm = React.lazy(() => import('./components/complaints/ComplaintCreateForm').then((m) => ({ default: m.ComplaintCreateForm || m.default })));
-const ComplaintDetail = React.lazy(() => import('./components/complaints/ComplaintDetail').then((m) => ({ default: m.ComplaintDetail || m.default })));
-const AdminWorkOrderList = React.lazy(() => import('./components/admin/AdminWorkOrderList').then((m) => ({ default: m.AdminWorkOrderList || m.default })));
-const DispatchManagement = React.lazy(() => import('./components/admin/DispatchManagement').then((m) => ({ default: m.DispatchManagement || m.default })));
+const ComplaintDashboard = React.lazy<React.ComponentType<any>>(() => import('./components/complaints/ComplaintDashboard').then((m: any) => ({ default: m.ComplaintDashboard || m.default })));
+const ComplaintCreateForm = React.lazy<React.ComponentType<any>>(() => import('./components/complaints/ComplaintCreateForm').then((m: any) => ({ default: m.ComplaintCreateForm || m.default })));
+const ComplaintDetail = React.lazy<React.ComponentType<any>>(() => import('./components/complaints/ComplaintDetail').then((m: any) => ({ default: m.ComplaintDetail || m.default })));
+const AdminWorkOrderList = React.lazy<React.ComponentType<any>>(() => import('./components/admin/AdminWorkOrderList').then((m: any) => ({ default: m.AdminWorkOrderList || m.default })));
+const DispatchManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/DispatchManagement').then((m: any) => ({ default: m.DispatchManagement || m.default })));
 
 // Jaringan (Peta MapLibre GL JS & PMTiles di-lazy load)
-const NetworkMapView = React.lazy(() => import('./components/network/NetworkMapView').then((m) => ({ default: m.NetworkMapView || m.default })));
-const NetworkNodesHub = React.lazy(() => import('./components/network/NetworkNodesHub').then((m) => ({ default: m.NetworkNodesHub || m.default })));
-const NetworkApprovals = React.lazy(() => import('./components/network/NetworkApprovals').then((m) => ({ default: m.NetworkApprovals || m.default })));
-const BrasManagement = React.lazy(() => import('./components/network/BrasManagement').then((m) => ({ default: m.BrasManagement || m.default })));
-const KmzImportExportManagement = React.lazy(() => import('./components/network/KmzImportExportManagement').then((m) => ({ default: m.KmzImportExportManagement || m.default })));
+const NetworkMapView = React.lazy<React.ComponentType<any>>(() => import('./components/network/NetworkMapView').then((m: any) => ({ default: m.NetworkMapView || m.default })));
+const NetworkNodesHub = React.lazy<React.ComponentType<any>>(() => import('./components/network/NetworkNodesHub').then((m: any) => ({ default: m.NetworkNodesHub || m.default })));
+const NetworkApprovals = React.lazy<React.ComponentType<any>>(() => import('./components/network/NetworkApprovals').then((m: any) => ({ default: m.NetworkApprovals || m.default })));
+const BrasManagement = React.lazy<React.ComponentType<any>>(() => import('./components/network/BrasManagement').then((m: any) => ({ default: m.BrasManagement || m.default })));
+const KmzImportExportManagement = React.lazy<React.ComponentType<any>>(() => import('./components/network/KmzImportExportManagement').then((m: any) => ({ default: m.KmzImportExportManagement || m.default })));
 
 // Tim & Absensi
-const DailyAttendanceManagement = React.lazy(() => import('./components/admin/DailyAttendanceManagement').then((m) => ({ default: m.DailyAttendanceManagement || m.default })));
-const AttendanceRecapManagement = React.lazy(() => import('./components/admin/AttendanceRecapManagement').then((m) => ({ default: m.AttendanceRecapManagement || m.default })));
-const TeamManagement = React.lazy(() => import('./components/superadmin/TeamManagement').then((m) => ({ default: m.TeamManagement || m.default })));
-const DeviceManagement = React.lazy(() => import('./components/admin/DeviceManagement').then((m) => ({ default: m.DeviceManagement || m.default })));
-const OfficeLocationManagement = React.lazy(() => import('./components/admin/OfficeLocationManagement').then((m) => ({ default: m.OfficeLocationManagement || m.default })));
+const DailyAttendanceManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/DailyAttendanceManagement').then((m: any) => ({ default: m.DailyAttendanceManagement || m.default })));
+const AttendanceHistoryManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/AttendanceHistoryManagement').then((m: any) => ({ default: m.AttendanceHistoryManagement || m.default })));
+const AttendanceRecapManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/AttendanceRecapManagement').then((m: any) => ({ default: m.AttendanceRecapManagement || m.default })));
+const TeamManagement = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/TeamManagement').then((m: any) => ({ default: m.TeamManagement || m.default })));
+const DeviceManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/DeviceManagement').then((m: any) => ({ default: m.DeviceManagement || m.default })));
+const OfficeLocationManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/OfficeLocationManagement').then((m: any) => ({ default: m.OfficeLocationManagement || m.default })));
 
 // KPI & Laporan (Chart.js di-lazy load)
-const KpiDashboard = React.lazy(() => import('./components/admin/KpiDashboard').then((m) => ({ default: m.KpiDashboard || m.default })));
-const AnalyticsDashboard = React.lazy(() => import('./components/admin/AnalyticsDashboard').then((m) => ({ default: m.AnalyticsDashboard || m.default })));
-const SlaDashboard = React.lazy(() => import('./components/admin/SlaDashboard').then((m) => ({ default: m.SlaDashboard || m.default })));
-const SlaDetail = React.lazy(() => import('./components/admin/SlaDetail').then((m) => ({ default: m.SlaDetail || m.default })));
-const SalesReport = React.lazy(() => import('./components/superadmin/SalesReport').then((m) => ({ default: m.SalesReport || m.default })));
+const KpiDashboard = React.lazy<React.ComponentType<any>>(() => import('./components/admin/KpiDashboard').then((m: any) => ({ default: m.KpiDashboard || m.default })));
+const AnalyticsDashboard = React.lazy<React.ComponentType<any>>(() => import('./components/admin/AnalyticsDashboard').then((m: any) => ({ default: m.AnalyticsDashboard || m.default })));
+const SlaDashboard = React.lazy<React.ComponentType<any>>(() => import('./components/admin/SlaDashboard').then((m: any) => ({ default: m.SlaDashboard || m.default })));
+const SlaDetail = React.lazy<React.ComponentType<any>>(() => import('./components/admin/SlaDetail').then((m: any) => ({ default: m.SlaDetail || m.default })));
+const SalesReport = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/SalesReport').then((m: any) => ({ default: m.SalesReport || m.default })));
 
 // Produk & Pengaturan
-const CatalogHub = React.lazy(() => import('./components/admin/CatalogHub').then((m) => ({ default: m.CatalogHub || m.default })));
-const PackagesManagement = React.lazy(() => import('./components/admin/PackagesManagement').then((m) => ({ default: m.PackagesManagement || m.default })));
-const PromoManagement = React.lazy(() => import('./components/admin/PromoManagement').then((m) => ({ default: m.PromoManagement || m.default })));
-const UserManagement = React.lazy(() => import('./components/superadmin/UserManagement').then((m) => ({ default: m.UserManagement || m.default })));
-const UserDetail = React.lazy(() => import('./components/superadmin/UserDetail').then((m) => ({ default: m.UserDetail || m.default })));
-const AccessControlHub = React.lazy(() => import('./components/access/AccessControlHub').then((m) => ({ default: m.AccessControlHub || m.default })));
-const AccessControlManagement = React.lazy(() => import('./components/superadmin/AccessControlManagement').then((m) => ({ default: m.AccessControlManagement || m.default })));
-const AuditLogs = React.lazy(() => import('./components/superadmin/AuditLogs').then((m) => ({ default: m.AuditLogs || m.default })));
-const SuperadminSettingsHub = React.lazy(() => import('./components/superadmin/SuperadminSettingsHub').then((m) => ({ default: m.SuperadminSettingsHub || m.default })));
-const Settings = React.lazy(() => import('./components/common/Settings').then((m) => ({ default: m.Settings || m.default })));
-const MaintenanceManagement = React.lazy(() => import('./components/admin/MaintenanceManagement').then((m) => ({ default: m.MaintenanceManagement || m.default })));
-const AdminPortalApp = React.lazy(() => import('./AdminPortalApp').then((m) => ({ default: m.AdminPortalApp || m.default })));
+const CatalogHub = React.lazy<React.ComponentType<any>>(() => import('./components/admin/CatalogHub').then((m: any) => ({ default: m.CatalogHub || m.default })));
+const PackagesManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/PackagesManagement').then((m: any) => ({ default: m.PackagesManagement || m.default })));
+const PromoManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/PromoManagement').then((m: any) => ({ default: m.PromoManagement || m.default })));
+const UserManagement = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/UserManagement').then((m: any) => ({ default: m.UserManagement || m.default })));
+const UserDetail = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/UserDetail').then((m: any) => ({ default: m.UserDetail || m.default })));
+const AccessControlHub = React.lazy<React.ComponentType<any>>(() => import('./components/access/AccessControlHub').then((m: any) => ({ default: m.AccessControlHub || m.default })));
+const AccessControlManagement = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/AccessControlManagement').then((m: any) => ({ default: m.AccessControlManagement || m.default })));
+const AuditLogs = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/AuditLogs').then((m: any) => ({ default: m.AuditLogs || m.default })));
+const SuperadminSettingsHub = React.lazy<React.ComponentType<any>>(() => import('./components/superadmin/SuperadminSettingsHub').then((m: any) => ({ default: m.SuperadminSettingsHub || m.default })));
+const Settings = React.lazy<React.ComponentType<any>>(() => import('./components/common/Settings').then((m: any) => ({ default: m.Settings || m.default })));
+const MaintenanceManagement = React.lazy<React.ComponentType<any>>(() => import('./components/admin/MaintenanceManagement').then((m: any) => ({ default: m.MaintenanceManagement || m.default })));
+const AdminPortalApp = React.lazy<React.ComponentType<any>>(() => import('./AdminPortalApp').then((m: any) => ({ default: m.AdminPortalApp || m.default })));
 
 const isWebAdminRole = (user: any): boolean => {
   if (!user) return false;
@@ -86,7 +88,20 @@ const isWebAdminRole = (user: any): boolean => {
     role === 'noc' ||
     role.includes('dispatcher') ||
     role === 'cs' ||
-    roles.some((r: string) => r.includes('admin') || r === 'superadmin' || r === 'noc' || r.includes('dispatcher') || r === 'cs')
+    role === 'qa' ||
+    role.includes('qa') ||
+    role.includes('pic') ||
+    roles.some(
+      (r: string) =>
+        r.includes('admin') ||
+        r === 'superadmin' ||
+        r === 'noc' ||
+        r.includes('dispatcher') ||
+        r === 'cs' ||
+        r === 'qa' ||
+        r.includes('qa') ||
+        r.includes('pic')
+    )
   );
 };
 
@@ -99,11 +114,15 @@ const ProtectedLayout = () => {
   }
 
   return (
-    <DashboardLayout>
-      <Suspense fallback={<PageLoadingSkeleton />}>
-        <Outlet />
-      </Suspense>
-    </DashboardLayout>
+    <DashboardErrorBoundary>
+      <DashboardLayout>
+        <DashboardErrorBoundary>
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <Outlet />
+          </Suspense>
+        </DashboardErrorBoundary>
+      </DashboardLayout>
+    </DashboardErrorBoundary>
   );
 };
 
@@ -155,6 +174,15 @@ const DynamicRedirect = ({ to }: { to: string }) => {
     target = target.replace(`:${key}`, value || '');
   });
   return <Navigate to={target} replace />;
+};
+
+const RequireSuperadminRecap = ({ children }: { children: React.ReactNode }) => {
+  const { isSuperadmin } = useAuth();
+  if (!isSuperadmin) {
+    toast.error('Akses Terbatas: Menu Rekap Absensi eksklusif untuk Superadmin.');
+    return <Navigate to="/attendance/today" replace />;
+  }
+  return <>{children}</>;
 };
 
 const AppContent = () => {
@@ -262,7 +290,7 @@ const AppContent = () => {
       <Route path="/network/kmz" element={<Navigate to="/network/odp?action=import-kmz" replace />} />
       <Route path="/attendance" element={<Navigate to="/attendance/today" replace />} />
       <Route path="/attendance/daily" element={<Navigate to="/attendance/today" replace />} />
-      <Route path="/office-locations" element={<Navigate to="/attendance/offices" replace />} />
+      <Route path="/office-locations" element={<Navigate to="/settings/offices" replace />} />
       <Route path="/devices" element={<Navigate to="/access/devices" replace />} />
       <Route path="/users" element={<Navigate to="/access/users" replace />} />
       <Route path="/users/:id" element={<DynamicRedirect to="/access/users/:id" /> /* Navigate */} />
@@ -288,11 +316,11 @@ const AppContent = () => {
       <Route element={<ProtectedLayout />}>
         {/* 1. Core Dashboard */}
         <Route path="/dashboard" element={<RequirePermission can={['dashboard.view', 'view_dashboard']}><AdminDashboard onNavigate={navigate} /></RequirePermission>} />
-        
+
         {/* 2. Pelanggan (Tab Daftar & Pengajuan) */}
         <Route path="/customers" element={<RequirePermission can="customers.view"><CustomerManagement /></RequirePermission>} />
         <Route path="/customers/:id" element={<RequirePermission can="customers.view"><CustomerDetail /></RequirePermission>} />
-        <Route path="/customers/submissions" element={<RequirePermission can={['submissions.view', 'submissions.create']}><ProvisioningValidationHub defaultTab="validation" /></RequirePermission>} />
+        <Route path="/customers/submissions" element={<RequirePermission can={['submissions.view', 'submissions.create']}><ProvisioningValidationHub defaultTab="waiting_acc" /></RequirePermission>} />
         <Route path="/customers/submissions/:id" element={<RequirePermission can={['submissions.view', 'submissions.create']}><ValidationReview /></RequirePermission>} />
         <Route path="/submissions/new" element={<RequirePermission can="submissions.create"><NewSubmissionForm onNavigate={navigate} /></RequirePermission>} />
         <Route path="/submissions/:id/edit" element={<RequirePermission can="submissions.update_own"><EditSubmissionForm /></RequirePermission>} />
@@ -305,7 +333,7 @@ const AppContent = () => {
         {/* 4. Operasional: Pemasangan (PSB) */}
         <Route path="/psb/create" element={<RequirePermission can="psb.view"><ProvisioningCreate /></RequirePermission>} />
         <Route path="/psb/:id" element={<RequirePermission can="psb.view"><ProvisioningDetail /></RequirePermission>} />
-        <Route path="/psb" element={<RequirePermission can="psb.view"><ProvisioningValidationHub defaultTab="provisioning" /></RequirePermission>} />
+        <Route path="/psb" element={<RequirePermission can="psb.view"><ProvisioningValidationHub defaultTab="installation" /></RequirePermission>} />
 
         {/* 5. Operasional: Work Order */}
         <Route path="/work-orders/:id" element={<RequirePermission can="workorders.view"><AdminTaskDetail /></RequirePermission>} />
@@ -323,10 +351,11 @@ const AppContent = () => {
         <Route path="/network/approvals" element={<RequirePermission can="network.approve"><NetworkApprovals /></RequirePermission>} />
         <Route path="/network/:type/:id" element={<RequirePermission can="network.view"><NetworkNodesHub /></RequirePermission>} />
 
-        {/* 8. Absensi & Tim: Absensi (Tab Hari Ini, Rekap, Titik Kantor) */}
+        {/* 8. Absensi & Tim: Absensi (Tab Hari Ini, Riwayat, Rekap, Titik Kantor) */}
         <Route path="/attendance/today" element={<RequirePermission can="attendance.view"><DailyAttendanceManagement /></RequirePermission>} />
-        <Route path="/attendance/recap" element={<RequirePermission can="attendance.view"><AttendanceRecapManagement /></RequirePermission>} />
-        <Route path="/attendance/offices" element={<RequirePermission can="settings.manage"><OfficeLocationManagement /></RequirePermission>} />
+        <Route path="/attendance/history" element={<RequirePermission can="attendance.view"><AttendanceHistoryManagement /></RequirePermission>} />
+        <Route path="/attendance/recap" element={<RequirePermission can="attendance.view"><RequireSuperadminRecap><AttendanceRecapManagement /></RequireSuperadminRecap></RequirePermission>} />
+        <Route path="/attendance/offices" element={<Navigate to="/settings/offices" replace />} />
 
         {/* 9. Absensi & Tim: Tim dan Anggota */}
         <Route path="/teams" element={<RequirePermission can="teams.view"><TeamManagement /></RequirePermission>} />
@@ -352,12 +381,14 @@ const AppContent = () => {
         <Route path="/access/history" element={<RequirePermission can="audit.view"><AccessControlHub activeTab="history" /></RequirePermission>} />
 
         {/* 14. Pengaturan: Pengaturan Sistem (SLA, Jenis Gangguan, Kantor, Hari Libur, 2FA) */}
-        <Route path="/settings/system" element={<RequirePermission can="settings.manage"><SuperadminSettingsHub /></RequirePermission>} />
+        <Route path="/settings/system" element={<RequirePermission can={['settings.manage', 'attendance.manage', 'attendance.view']}><SuperadminSettingsHub /></RequirePermission>} />
         <Route path="/settings/sla" element={<RequirePermission can="settings.manage"><SuperadminSettingsHub /></RequirePermission>} />
         <Route path="/settings/complaint-types" element={<RequirePermission can="settings.manage"><SuperadminSettingsHub /></RequirePermission>} />
-        <Route path="/settings/offices" element={<RequirePermission can="settings.manage"><SuperadminSettingsHub /></RequirePermission>} />
+        <Route path="/settings/offices" element={<RequirePermission can={['settings.manage', 'attendance.manage', 'attendance.view']}><SuperadminSettingsHub /></RequirePermission>} />
         <Route path="/settings/holidays" element={<RequirePermission can="settings.manage"><SuperadminSettingsHub /></RequirePermission>} />
         <Route path="/settings/2fa" element={<RequirePermission can="settings.manage"><SuperadminSettingsHub /></RequirePermission>} />
+        <Route path="/settings/numbering" element={<RequirePermission can="settings.manage"><SuperadminSettingsHub /></RequirePermission>} />
+        <Route path="/settings/qa-mapping" element={<RequirePermission can="settings.manage"><SuperadminSettingsHub /></RequirePermission>} />
         <Route path="/settings/dispatch" element={<RequirePermission can="settings.manage"><DispatchManagement /></RequirePermission>} />
         <Route path="/settings/map" element={<RequirePermission can="settings.manage"><Settings defaultTab="map" /></RequirePermission>} />
         <Route path="/settings/activity-log" element={<RequirePermission can="audit.view"><AuditLogs /></RequirePermission>} />
@@ -422,20 +453,22 @@ const queryClient = new QueryClient({
 
 export const App: React.FC = () => {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <EchoProvider>
-            <MaintenanceProvider>
-              <BrowserRouter>
-                <AppContent />
-                <Toaster position="top-right" richColors closeButton />
-              </BrowserRouter>
-            </MaintenanceProvider>
-          </EchoProvider>
-        </AuthProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <DashboardErrorBoundary>
+      <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <EchoProvider>
+              <MaintenanceProvider>
+                <BrowserRouter>
+                  <AppContent />
+                  <Toaster position="top-right" richColors closeButton />
+                </BrowserRouter>
+              </MaintenanceProvider>
+            </EchoProvider>
+          </AuthProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </DashboardErrorBoundary>
   );
 };
 

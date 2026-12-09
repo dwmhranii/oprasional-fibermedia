@@ -46,10 +46,15 @@ export const complaintService = {
     const d = res?.data ?? res ?? {};
     return {
       total: Number(d.total || 0),
+      unassigned: Number(d.unassigned || 0),
       open: Number(d.open || 0),
       assigned: Number(d.assigned || 0),
       in_progress: Number(d.in_progress || 0),
       pending_customer: Number(d.pending_customer || 0),
+      qa_review: Number(d.qa_review || 0),
+      admin_approval: Number(d.admin_approval || 0),
+      completed: Number(d.completed || 0),
+      cancelled: Number(d.cancelled || 0),
       resolved: Number(d.resolved || 0),
       resolved_today: Number(d.resolved_today || 0),
       closed: Number(d.closed || 0),

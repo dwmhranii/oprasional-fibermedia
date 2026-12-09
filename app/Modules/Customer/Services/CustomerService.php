@@ -27,12 +27,13 @@ class CustomerService
 
         if (! empty($filters['search'])) {
             $search = $filters['search'];
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('customer_code', 'like', "%{$search}%")
-                    ->orWhere('phone', 'like', "%{$search}%")
-                    ->orWhere('address', 'like', "%{$search}%")
-                    ->orWhere('odp_code', 'like', "%{$search}%");
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $likeOp) {
+                $q->where('name', $likeOp, "%{$search}%")
+                    ->orWhere('customer_code', $likeOp, "%{$search}%")
+                    ->orWhere('phone', $likeOp, "%{$search}%")
+                    ->orWhere('address', $likeOp, "%{$search}%")
+                    ->orWhere('odp_code', $likeOp, "%{$search}%");
             });
         }
 

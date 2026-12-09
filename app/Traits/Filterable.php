@@ -15,17 +15,18 @@ trait Filterable
         // 1. Search
         if ($request->filled('search') && ! empty($searchableColumns)) {
             $search = $request->input('search');
-            $query->where(function (Builder $q) use ($search, $searchableColumns) {
+            $likeOp = $query->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function (Builder $q) use ($search, $searchableColumns, $likeOp) {
                 foreach ($searchableColumns as $column) {
                     if (str_contains($column, '.')) {
                         // Relation search e.g., 'submission.customer_name'
                         [$relation, $relationColumn] = explode('.', $column, 2);
-                        $q->orWhereHas($relation, function (Builder $sq) use ($relationColumn, $search) {
+                        $q->orWhereHas($relation, function (Builder $sq) use ($relationColumn, $search, $likeOp) {
                             // If relation column still has dot (nested relation) we handle 1 level for now
-                            $sq->where($relationColumn, 'like', "%{$search}%");
+                            $sq->where($relationColumn, $likeOp, "%{$search}%");
                         });
                     } else {
-                        $q->orWhere($this->getTable().'.'.$column, 'like', "%{$search}%");
+                        $q->orWhere($this->getTable().'.'.$column, $likeOp, "%{$search}%");
                     }
                 }
             });

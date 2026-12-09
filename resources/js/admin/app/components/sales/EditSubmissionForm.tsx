@@ -679,20 +679,19 @@ export const EditSubmissionForm: React.FC = () => {
           </Button>
           <div>
             <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-bold" style={{ color: '#1f2937' }}>
+              <h1 className="text-2xl font-bold text-foreground">
                 Edit Pengajuan
               </h1>
               {getStatusBadge(status)}
             </div>
-            <p className="text-sm text-gray-500 mt-0.5 font-mono">
+            <p className="text-xs text-muted-foreground mt-0.5 font-mono">
               {submissionNumber}
             </p>
           </div>
         </div>
         {isDirty && (
           <Badge
-            className="self-start sm:self-auto"
-            style={{ backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d' }}
+            className="self-start sm:self-auto bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700"
           >
             Ada perubahan belum disimpan
           </Badge>

@@ -61,7 +61,7 @@ export const DESIGN_TOKENS_CATALOG: DesignTokenItem[] = [
     tokenName: '--color-surface-canvas',
     tailwindClass: 'bg-surface-canvas',
     lightValue: '#f1f5f9',
-    darkValue: '#060d1e',
+    darkValue: '#030712',
     purpose: 'Latar kanvas utama layar aplikasi (60% porsi warna)',
   },
   {
@@ -69,7 +69,7 @@ export const DESIGN_TOKENS_CATALOG: DesignTokenItem[] = [
     tokenName: '--color-surface-card',
     tailwindClass: 'bg-surface-card',
     lightValue: '#ffffff',
-    darkValue: '#0b1730',
+    darkValue: '#0c1836',
     purpose: 'Permukaan kartu utama (TicketCard, StatCard, AttendanceReviewCard)',
   },
   {
@@ -77,7 +77,7 @@ export const DESIGN_TOKENS_CATALOG: DesignTokenItem[] = [
     tokenName: '--color-surface-muted',
     tailwindClass: 'bg-surface-muted',
     lightValue: '#e2e8f0',
-    darkValue: '#071022',
+    darkValue: '#050d1e',
     purpose: 'Permukaan kontainer sekunder, baris tabel genap, dan skeleton',
   },
   // Color Content

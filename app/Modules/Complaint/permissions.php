@@ -9,7 +9,7 @@ return [
         'description' => 'Melihat daftar semua tiket pengaduan di seluruh wilayah operasional.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher', 'QA', 'QA/PIC'],
         'prerequisites' => [],
     ],
     [
@@ -53,7 +53,7 @@ return [
         'description' => 'Membagikan atau mengalihkan tiket gangguan ke tim teknisi lapangan.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher', 'QA', 'QA/PIC'],
         'prerequisites' => ['complaints.view'],
     ],
     [
@@ -64,7 +64,7 @@ return [
         'description' => 'Meninjau verifikasi bukti kerja teknisi dan menutup tiket secara resmi.',
         'is_locked' => false,
         'is_sensitive' => true,
-        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'NOC', 'NOC/Dispatcher', 'QA', 'QA/PIC'],
         'prerequisites' => ['complaints.view'],
     ],
 ];

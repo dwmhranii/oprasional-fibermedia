@@ -26,8 +26,40 @@ Route::get('/pwa/manifest.webmanifest', function () {
     return response()->json([], 404);
 });
 
+// Sajikan sw.js dan dependensinya jika diminta dari jalur /pwa/
+Route::get('/pwa/sw.js', function () {
+    $sw = public_path('sw.js');
+    if (file_exists($sw)) {
+        return response()->file($sw, [
+            'Content-Type' => 'application/javascript',
+            'Service-Worker-Allowed' => '/pwa/',
+        ]);
+    }
+    return response('SW not found', 404);
+});
+
+Route::get('/pwa/sw-push.js', function () {
+    $sw = public_path('sw-push.js');
+    if (file_exists($sw)) {
+        return response()->file($sw, [
+            'Content-Type' => 'application/javascript',
+        ]);
+    }
+    return response('SW push not found', 404);
+});
+
+Route::get('/pwa/workbox-{hash}.js', function ($hash) {
+    $file = public_path("workbox-{$hash}.js");
+    if (file_exists($file)) {
+        return response()->file($file, [
+            'Content-Type' => 'application/javascript',
+        ]);
+    }
+    return response('Workbox file not found', 404);
+});
+
 // PWA Shell: Menyajikan Field PWA secara eksklusif untuk jalur /pwa dan /pwa/*
-Route::get('/pwa{any?}', function () use ($cspHeader) {
+$serveFieldPwa = function () use ($cspHeader) {
     $fieldFile = base_path('dist/field.html');
     if (! file_exists($fieldFile)) {
         $fieldFile = public_path('field.html');
@@ -43,7 +75,10 @@ Route::get('/pwa{any?}', function () use ($cspHeader) {
     }
 
     return response('Field PWA belum dibuild. Silakan jalankan npm run build.', 404);
-})->where('any', '.*');
+};
+
+Route::get('/pwa', $serveFieldPwa);
+Route::get('/pwa/{any}', $serveFieldPwa)->where('any', '.*');
 
 // Helper migrate via browser
 Route::get('/run-artisan-migrate', function (Request $request) {
@@ -77,6 +112,18 @@ Route::get('/run-artisan-migrate', function (Request $request) {
 Route::get('/tiles/manifest', [NetworkSyncController::class, 'tilesManifest']);
 Route::get('/tiles/area.pmtiles', [NetworkSyncController::class, 'servePmtiles']);
 
+// Reliable Storage File Serving Fallback (Windows/XAMPP/Artisan serve compatibility)
+Route::get('/storage/{path}', function (string $path) {
+    $cleanPath = ltrim($path, '/');
+    if (\Illuminate\Support\Facades\Storage::disk('public')->exists($cleanPath)) {
+        return response()->file(\Illuminate\Support\Facades\Storage::disk('public')->path($cleanPath));
+    }
+    abort(404);
+})->where('path', '.*');
+
+// Missing assets handler: segera kembalikan 404 tanpa memicu routing fallback SPA
+Route::get('/assets/{any}', fn () => response('Asset not found', 404))->where('any', '.*');
+
 // Frontend Web Application (Admin SPA di akar domain /)
 Route::get('/{any?}', function () use ($cspHeader) {
     $indexFile = base_path('dist/index.html');
@@ -94,4 +141,4 @@ Route::get('/{any?}', function () use ($cspHeader) {
     }
 
     return response('Frontend aplikasi belum dibuild. Silakan jalankan npm run build.', 404);
-})->where('any', '^(?!api|docs|pwa|tiles|sanctum|storage|build|up|sw|manifest|favicon|logo|run-artisan-migrate).*');
+})->where('any', '^(?!api|assets|docs|pwa|tiles|sanctum|storage|build|up|sw|manifest|favicon|logo|run-artisan-migrate).*');

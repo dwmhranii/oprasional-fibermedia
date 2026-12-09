@@ -21,6 +21,11 @@ class FileUploadService
         $extension = strtolower($file->getClientOriginalExtension());
         $isImage = str_starts_with($mimeType, 'image/') && ! in_array($extension, ['svg', 'pdf']);
 
+        // PRD v1.4 NFR-04: Kompresi wajib selesai di klien (target <= 200 KB, server menolak mentah > 500 KB)
+        if ($isImage && $file->getSize() > 500 * 1024) {
+            throw new \InvalidArgumentException('Ukuran gambar melebihi batas toleransi kompresi klien (maksimal 500 KB).');
+        }
+
         // Optimize image and convert to WebP format if GD extension is available
         if ($isImage && extension_loaded('gd') && function_exists('imagewebp')) {
             try {
@@ -107,6 +112,6 @@ class FileUploadService
      */
     public function getFileUrl(string $path): string
     {
-        return Storage::url($path);
+        return '/storage/'.ltrim($path, '/');
     }
 }

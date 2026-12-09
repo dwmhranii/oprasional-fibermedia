@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../ui/card';
@@ -15,22 +16,56 @@ import {
   AlertTriangle,
   Radio,
   CheckCircle2,
+  Clock,
+  Calendar,
+  FileSpreadsheet,
+  Navigation,
 } from 'lucide-react';
-import type { OfficeLocation } from '../../../shared/types/api.generated';
+import { CustomerMap } from '../maps/CustomerMap';
+import { parseGoogleMapsCoordinates, isValidLatLng } from '../../../../shared/utils/googleMapsParser';
+import { MESSAGES } from '../../../../shared/i18n/id';
+import type { OfficeLocation } from '@shared/types/api.generated';
 
 export const OfficeLocationManagement: React.FC = () => {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOffice, setEditingOffice] = useState<OfficeLocation | null>(null);
 
   const [formData, setFormData] = useState({
     name: '',
-    latitude: '',
-    longitude: '',
+    latitude: '-8.0823205',
+    longitude: '112.6387948',
     radius_meters: 50,
     is_active: true,
   });
+  const [mapsSharelockInput, setMapsSharelockInput] = useState('');
+  const [detectingGps, setDetectingGps] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const handleUseMyGps = () => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setFormError('Browser tidak mendukung geolokasi GPS.');
+      return;
+    }
+    setDetectingGps(true);
+    setFormError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setFormData((prev) => ({
+          ...prev,
+          latitude: pos.coords.latitude.toFixed(7),
+          longitude: pos.coords.longitude.toFixed(7),
+        }));
+        setDetectingGps(false);
+      },
+      () => {
+        setDetectingGps(false);
+        setFormError('Gagal membaca GPS perangkat. Pastikan izin lokasi diaktifkan.');
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+    );
+  };
 
   const { data: officesResponse, isLoading, refetch } = useQuery({
     queryKey: ['office-locations'],
@@ -45,11 +80,12 @@ export const OfficeLocationManagement: React.FC = () => {
     setEditingOffice(null);
     setFormData({
       name: '',
-      latitude: '',
-      longitude: '',
+      latitude: '-8.0823205',
+      longitude: '112.6387948',
       radius_meters: 50,
       is_active: true,
     });
+    setMapsSharelockInput('');
     setFormError(null);
     setModalOpen(true);
   };
@@ -63,6 +99,7 @@ export const OfficeLocationManagement: React.FC = () => {
       radius_meters: office.radius_meters || 50,
       is_active: Boolean(office.is_active),
     });
+    setMapsSharelockInput(`https://maps.google.com/?q=${office.latitude},${office.longitude}`);
     setFormError(null);
     setModalOpen(true);
   };
@@ -136,6 +173,49 @@ export const OfficeLocationManagement: React.FC = () => {
             Tambah Titik Kantor
           </Button>
         </div>
+      </div>
+
+      {/* Navigasi Tab Single Door Satu Pintu */}
+      <div className="flex items-center gap-2 border-b border-border pb-3 overflow-x-auto scrollbar-none">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/attendance/today')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <Clock className="w-3.5 h-3.5 mr-1.5 text-primary" />
+          Hari Ini
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/attendance/history')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <Calendar className="w-3.5 h-3.5 mr-1.5 text-primary" />
+          Riwayat Absensi
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/attendance/recap')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-emerald-500" />
+          Rekap Bulanan
+        </Button>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => navigate('/attendance/offices')}
+          className="h-8 text-xs font-bold text-primary bg-primary/10 border border-primary/20 cursor-pointer"
+        >
+          <Building2 className="w-3.5 h-3.5 mr-1.5 text-blue-500" />
+          Titik Kantor
+        </Button>
       </div>
 
       {/* Grid Office Cards */}
@@ -228,11 +308,11 @@ export const OfficeLocationManagement: React.FC = () => {
       {/* Modal Form Tambah / Ubah Titik Kantor */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-md border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-xl border border-slate-200 dark:border-slate-800 overflow-hidden max-h-[92vh] flex flex-col">
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h3 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-indigo-600" />
-                {editingOffice ? `Ubah Kantor: ${editingOffice.name}` : 'Tambah Titik Kantor Baru'}
+                {editingOffice ? `Ubah Koordinat Kantor: ${editingOffice.name}` : 'Tambah Titik Kantor Baru'}
               </h3>
               <button
                 type="button"
@@ -248,7 +328,7 @@ export const OfficeLocationManagement: React.FC = () => {
                 e.preventDefault();
                 saveMutation.mutate();
               }}
-              className="p-5 space-y-4"
+              className="p-5 space-y-4 overflow-y-auto"
             >
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
@@ -264,23 +344,58 @@ export const OfficeLocationManagement: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="Kantor Pusat Sawojajar"
+                  placeholder="Kantor Pusat Fibermedia Bululawang"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Tempel Tautan Google Maps / Sharelock Kantor
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleUseMyGps}
+                    disabled={detectingGps}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold hover:bg-indigo-100 transition cursor-pointer"
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                    {detectingGps ? 'Membaca GPS...' : 'Gunakan GPS Lokasi Saya'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={mapsSharelockInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMapsSharelockInput(val);
+                    const parsed = parseGoogleMapsCoordinates(val);
+                    if (parsed) {
+                      setFormData((prev) => ({
+                        ...prev,
+                        latitude: String(parsed.lat),
+                        longitude: String(parsed.lng),
+                      }));
+                    }
+                  }}
+                  placeholder={MESSAGES.mapsSharelockPlaceholder}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Latitude *
+                    Latitude Kantor *
                   </label>
                   <input
                     type="number"
                     step="any"
                     required
-                    placeholder="-7.9824"
+                    placeholder="-8.0823205"
                     value={formData.latitude}
                     onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
                     className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-indigo-500"
@@ -289,19 +404,32 @@ export const OfficeLocationManagement: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Longitude *
+                    Longitude Kantor *
                   </label>
                   <input
                     type="number"
                     step="any"
                     required
-                    placeholder="112.6304"
+                    placeholder="112.6387948"
                     value={formData.longitude}
                     onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
                     className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
+
+              <CustomerMap
+                lat={isValidLatLng(parseFloat(formData.latitude), parseFloat(formData.longitude)) ? parseFloat(formData.latitude) : -8.0823205}
+                lng={isValidLatLng(parseFloat(formData.longitude), parseFloat(formData.longitude)) ? parseFloat(formData.longitude) : 112.6387948}
+                interactive={true}
+                onLocationSelect={(lat, lng) => {
+                  setFormData((prev) => ({
+                    ...prev,
+                    latitude: String(lat),
+                    longitude: String(lng),
+                  }));
+                }}
+              />
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

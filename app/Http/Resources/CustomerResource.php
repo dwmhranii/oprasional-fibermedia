@@ -42,6 +42,7 @@ class CustomerResource extends JsonResource
             'latitude' => $odp->latitude ? (float) $odp->latitude : null,
             'longitude' => $odp->longitude ? (float) $odp->longitude : null,
             'port' => $this->odp_port,
+            'port_capacity' => $odp->port_capacity ?? null,
             'notes' => $odp->description ?? $odp->notes ?? null,
             'odc' => $odc ? [
                 'id' => $odc->id,
@@ -81,6 +82,7 @@ class CustomerResource extends JsonResource
             'address' => $this->address,
             'latitude' => $this->latitude ? (float) $this->latitude : null,
             'longitude' => $this->longitude ? (float) $this->longitude : null,
+            'location_source' => $this->location_source ?? 'gps',
 
             // Layanan
             'service_type' => $this->service_type ?? 'pppoe',
@@ -93,9 +95,9 @@ class CustomerResource extends JsonResource
             'package' => $this->servicePackage?->name ?? $this->package,
             'package_name' => $this->servicePackage?->name ?? $this->package,
             'monthly_price' => (float) ($this->monthly_price ?: ($this->servicePackage?->price ?? 0)),
-            'local_address' => $canViewSecret ? $this->local_address : null,
-            'remote_address' => $canViewSecret ? $this->remote_address : null,
-            'parent_queue' => $canViewSecret ? $this->parent_queue : null,
+            'local_address' => $this->local_address,
+            'remote_address' => $this->remote_address,
+            'parent_queue' => $this->parent_queue,
             'rate_limit' => $this->rate_limit,
             'subscribed_at' => $this->subscribed_at?->format('Y-m-d'),
             'expires_at' => $this->expires_at?->format('Y-m-d'),
@@ -104,11 +106,11 @@ class CustomerResource extends JsonResource
             'is_online' => (bool) $this->is_online,
             'last_online_at' => $formatDate($this->last_online_at),
             'last_offline_at' => $formatDate($this->last_offline_at),
-            'current_ip_address' => $canViewSecret ? $this->current_ip_address : null,
-            'current_mac_address' => $canViewSecret ? $this->current_mac_address : null,
+            'current_ip_address' => $this->current_ip_address,
+            'current_mac_address' => $this->current_mac_address,
             'session_uptime' => $this->session_uptime,
-            'session_id' => $canViewSecret ? $this->session_id : null,
-            'onu_index' => $canViewSecret ? $this->onu_index : null,
+            'session_id' => $this->session_id,
+            'onu_index' => $this->onu_index,
 
             // Jaringan
             'odp_id' => $this->odp_id,
@@ -119,6 +121,8 @@ class CustomerResource extends JsonResource
 
             // Penagihan & Penempatan
             'debt' => (float) $this->debt,
+            'debt_amount' => (float) ($this->debt_amount ?? $this->debt),
+            'billing_cycle_day' => (int) ($this->billing_cycle_day ?: 20),
             'wilayah' => $this->wilayah ?? $this->area,
             'installed_by_team_id' => $this->installed_by_team_id,
             'installed_by_team_name' => $this->installedByTeam?->name,

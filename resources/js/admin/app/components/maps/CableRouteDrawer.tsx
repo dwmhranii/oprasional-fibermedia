@@ -21,6 +21,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { GOOGLE_MAPS_TILES } from '@shared/ui/mapTiles';
 
 // Perbaiki icon default Leaflet
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -348,15 +349,17 @@ export const CableRouteDrawer: React.FC<CableRouteDrawerProps> = ({
         >
           {activeLayer === 'street' ? (
             <TileLayer
-              attribution='&copy; <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, USGS, Fibermedia Ops'
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
-              maxZoom={19}
+              attribution={GOOGLE_MAPS_TILES.streets.attribution}
+              url={GOOGLE_MAPS_TILES.streets.url}
+              maxZoom={GOOGLE_MAPS_TILES.streets.maxZoom}
+              subdomains={GOOGLE_MAPS_TILES.streets.subdomains}
             />
           ) : (
             <TileLayer
-              attribution='Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community'
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-              maxZoom={19}
+              attribution={GOOGLE_MAPS_TILES.satellite.attribution}
+              url={GOOGLE_MAPS_TILES.satellite.url}
+              maxZoom={GOOGLE_MAPS_TILES.satellite.maxZoom}
+              subdomains={GOOGLE_MAPS_TILES.satellite.subdomains}
             />
           )}
 

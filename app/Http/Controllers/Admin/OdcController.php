@@ -26,10 +26,11 @@ class OdcController extends Controller
 
         if ($request->filled('search')) {
             $s = trim($request->input('search'));
-            $query->where(function ($q) use ($s) {
-                $q->where('code', 'like', "%{$s}%")
-                    ->orWhere('name', 'like', "%{$s}%")
-                    ->orWhere('address', 'like', "%{$s}%");
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($s, $likeOp) {
+                $q->where('code', $likeOp, "%{$s}%")
+                    ->orWhere('name', $likeOp, "%{$s}%")
+                    ->orWhere('address', $likeOp, "%{$s}%");
             });
         }
 

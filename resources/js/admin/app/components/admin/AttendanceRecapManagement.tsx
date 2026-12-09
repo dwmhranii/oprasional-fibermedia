@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../ui/card';
@@ -20,18 +21,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select';
-import { Calendar, Download, RefreshCw, Users, FileSpreadsheet, Filter } from 'lucide-react';
+import { Calendar, Download, RefreshCw, Users, FileSpreadsheet, Filter, Clock, Building2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface PersonRecap {
   user_id: number;
   name: string;
   email: string;
+  role?: string;
   team_id: number | null;
   team_name: string;
+  effective_work_days?: number;
+  on_time_count?: number;
+  late_days_count?: number;
+  late_minutes_total?: number;
+  manual_count?: number;
   hadir: number;
   izin: number;
   sakit: number;
+  cuti?: number;
   alpa: number;
   work_days: number;
   attendance_rate: number;
@@ -54,6 +62,7 @@ interface RecapResponseData {
 }
 
 export const AttendanceRecapManagement: React.FC = () => {
+  const navigate = useNavigate();
   const currentMonth = new Date().toISOString().slice(0, 7); // YYYY-MM
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
   const [selectedTeam, setSelectedTeam] = useState<string>('all');
@@ -89,7 +98,7 @@ export const AttendanceRecapManagement: React.FC = () => {
   };
 
   const recapData: RecapResponseData | undefined =
-    (data as any)?.summary !== undefined
+    (data as any)?.people !== undefined || (data as any)?.summary !== undefined
       ? (data as unknown as RecapResponseData)
       : (data as any)?.data;
 
@@ -125,6 +134,49 @@ export const AttendanceRecapManagement: React.FC = () => {
             Ekspor Excel (.xlsx)
           </Button>
         </div>
+      </div>
+
+      {/* Navigasi Tab Single Door Satu Pintu */}
+      <div className="flex items-center gap-2 border-b border-border pb-3 overflow-x-auto scrollbar-none">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/attendance/today')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <Clock className="w-3.5 h-3.5 mr-1.5 text-primary" />
+          Hari Ini
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/attendance/history')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <Calendar className="w-3.5 h-3.5 mr-1.5 text-primary" />
+          Riwayat Absensi
+        </Button>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => navigate('/attendance/recap')}
+          className="h-8 text-xs font-bold text-primary bg-primary/10 border border-primary/20 cursor-pointer"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-emerald-500" />
+          Rekap Bulanan
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/settings/offices')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <Building2 className="w-3.5 h-3.5 mr-1.5 text-blue-500" />
+          Titik Kantor
+        </Button>
       </div>
 
       {/* Filter Card */}
@@ -197,70 +249,93 @@ export const AttendanceRecapManagement: React.FC = () => {
       <Card className="border-slate-200 dark:border-slate-800">
         <CardHeader>
           <CardTitle className="text-base font-semibold">
-            Tabel Rekap Kehadiran Individu
+            Tabel Rekap Kehadiran Individu (Matriks 10 Kolom)
           </CardTitle>
           <CardDescription>
-            Rincian kehadiran, izin, sakit, dan alpa selama bulan {selectedMonth}
+            Rincian kehadiran, keterlambatan, cuti, izin, sakit, dan alpa berbasis hari kerja efektif selama bulan {selectedMonth} (Senin–Sabtu di luar hari libur nasional).
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="rounded-md border border-slate-200 dark:border-slate-800 overflow-x-auto">
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead>Nama Karyawan</TableHead>
+                <TableRow className="bg-slate-50 dark:bg-slate-900/60 text-xs">
+                  <TableHead className="min-w-[180px]">Nama &amp; Role</TableHead>
                   <TableHead>Tim</TableHead>
-                  <TableHead className="text-center">Hadir</TableHead>
-                  <TableHead className="text-center">Izin</TableHead>
-                  <TableHead className="text-center">Sakit</TableHead>
-                  <TableHead className="text-center">Alpa</TableHead>
-                  <TableHead className="text-center">Total Hari Kerja</TableHead>
-                  <TableHead className="text-right">Persentase Kehadiran</TableHead>
+                  <TableHead className="text-center whitespace-nowrap">Hari Efektif</TableHead>
+                  <TableHead className="text-center whitespace-nowrap text-emerald-600">Tepat Waktu (≤08.00)</TableHead>
+                  <TableHead className="text-center whitespace-nowrap text-amber-600">Terlambat (Hari &amp; Menit)</TableHead>
+                  <TableHead className="text-center whitespace-nowrap">Absen Manual</TableHead>
+                  <TableHead className="text-center text-amber-600 font-semibold">Sakit (S)</TableHead>
+                  <TableHead className="text-center text-blue-600 font-semibold">Izin (I)</TableHead>
+                  <TableHead className="text-center text-purple-600 font-semibold">Cuti (C)</TableHead>
+                  <TableHead className="text-center text-rose-600 font-semibold">Alpa (A)</TableHead>
+                  <TableHead className="text-right whitespace-nowrap">Persentase Kehadiran</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8 text-slate-500">
+                    <TableCell colSpan={11} className="text-center py-8 text-slate-500">
                       Memuat rekap absensi...
                     </TableCell>
                   </TableRow>
                 ) : !recapData?.people || recapData.people.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8 text-slate-500">
+                    <TableCell colSpan={11} className="text-center py-8 text-slate-500">
                       Tidak ada data kehadiran untuk filter yang dipilih.
                     </TableCell>
                   </TableRow>
                 ) : (
                   recapData.people.map((person) => (
-                    <TableRow key={person.user_id}>
+                    <TableRow key={person.user_id} className="text-xs">
                       <TableCell className="font-medium text-slate-900 dark:text-slate-100">
-                        {person.name}
-                        <div className="text-xs text-slate-400">{person.email}</div>
+                        <div className="font-semibold">{person.name}</div>
+                        <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                          <span>{person.email}</span>
+                          <span className="inline-block px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300 font-medium">
+                            {person.role || 'Staf'}
+                          </span>
+                        </div>
                       </TableCell>
-                      <TableCell>{person.team_name}</TableCell>
-                      <TableCell className="text-center text-emerald-600 font-semibold">
-                        {person.hadir}
+                      <TableCell className="text-slate-700 dark:text-slate-300 font-medium">{person.team_name}</TableCell>
+                      <TableCell className="text-center font-bold text-slate-800 dark:text-slate-200">
+                        {person.effective_work_days ?? person.work_days}
                       </TableCell>
-                      <TableCell className="text-center text-blue-600">
-                        {person.izin}
+                      <TableCell className="text-center text-emerald-600 font-bold">
+                        {person.on_time_count ?? person.hadir}
                       </TableCell>
-                      <TableCell className="text-center text-amber-600">
+                      <TableCell className="text-center text-amber-600 font-medium">
+                        {person.late_days_count ? (
+                          <span>
+                            <strong>{person.late_days_count}</strong> hr ({person.late_minutes_total || 0} mnt)
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">0</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center font-medium text-slate-600 dark:text-slate-400">
+                        {person.manual_count || 0}
+                      </TableCell>
+                      <TableCell className="text-center text-amber-600 font-semibold">
                         {person.sakit}
                       </TableCell>
-                      <TableCell className="text-center text-rose-600 font-semibold">
-                        {person.alpa}
+                      <TableCell className="text-center text-blue-600 font-semibold">
+                        {person.izin}
                       </TableCell>
-                      <TableCell className="text-center font-medium">
-                        {person.work_days}
+                      <TableCell className="text-center text-purple-600 font-semibold">
+                        {person.cuti || 0}
+                      </TableCell>
+                      <TableCell className="text-center text-rose-600 font-bold">
+                        {person.alpa}
                       </TableCell>
                       <TableCell className="text-right">
                         <Badge
                           variant="outline"
                           className={
                             person.attendance_rate >= 80
-                              ? 'text-emerald-700 border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40'
-                              : 'text-rose-700 border-rose-300 bg-rose-50 dark:bg-rose-950/40'
+                              ? 'text-emerald-700 border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 font-bold'
+                              : 'text-rose-700 border-rose-300 bg-rose-50 dark:bg-rose-950/40 font-bold'
                           }
                         >
                           {person.attendance_rate}%

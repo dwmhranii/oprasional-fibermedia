@@ -26,7 +26,7 @@ class PsbService
             $task = Task::firstOrCreate([
                 'provisioning_id' => $provisioning->id,
             ], [
-                'task_number' => 'TSK-'.date('Ymd').'-'.sprintf('%04d', $provisioning->id),
+                'task_number' => app(\App\Services\NumberingService::class)->generate('psb'),
                 'scheduled_date' => now()->toDateString(),
                 'status' => 'pending',
             ]);

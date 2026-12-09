@@ -38,7 +38,7 @@ class ComplaintController extends Controller
             return true;
         }
 
-        if (! empty($user->team) && $complaint->assigned_team === $user->team) {
+        if (! empty($user->team) && $complaint->assignedTeam?->name === $user->team) {
             return true;
         }
 
@@ -47,7 +47,7 @@ class ComplaintController extends Controller
             if ($assignment->technician_id === $user->id) {
                 return true;
             }
-            if (! empty($user->team) && $assignment->assigned_team === $user->team) {
+            if (! empty($user->team) && $complaint->assignedTeam?->name === $user->team) {
                 return true;
             }
         }
@@ -70,17 +70,23 @@ class ComplaintController extends Controller
         if (! $isPrivileged) {
             $query->where(function ($q) use ($userId, $userTeam) {
                 if ($userTeam) {
-                    $q->where('assigned_team', $userTeam);
+                    $q->where('assigned_team_id', function ($sub) use ($userTeam) {
+                        $sub->select('id')->from('teams')->where('name', $userTeam)->limit(1);
+                    });
                 }
-                $q->orWhereHas('currentAssignment', function ($sub) use ($userId, $userTeam) {
+                $q->orWhereHas('currentAssignment', function ($sub) use ($userId) {
                     $sub->where('technician_id', $userId);
-                    if ($userTeam) {
-                        $sub->orWhere('assigned_team', $userTeam);
-                    }
                 });
             });
         } elseif ($request->filled('team') && $request->input('team') !== 'all') {
-            $query->where('assigned_team', $request->input('team'));
+            $teamInput = $request->input('team');
+            if (is_numeric($teamInput)) {
+                $query->where('assigned_team_id', $teamInput);
+            } else {
+                $query->where('assigned_team_id', function ($sub) use ($teamInput) {
+                    $sub->select('id')->from('teams')->where('name', $teamInput)->limit(1);
+                });
+            }
         }
 
         $complaints = $query
@@ -193,8 +199,8 @@ class ComplaintController extends Controller
         $allAttended = $freshComplaint->allTeamMembersAttended();
 
         $message = $allAttended
-            ? 'Bukti pengerjaan berhasil dikirim dan absensi tim telah lengkap. Status tiket menjadi RESOLVED (Menunggu verifikasi Admin).'
-            : 'Fase 1 (pengerjaan teknis) berhasil disubmit. Menunggu seluruh anggota tim menyelesaikan absensi selfie Fase 2.';
+            ? 'Bukti pengerjaan dan absensi tim telah lengkap. Tiket masuk antrean Validasi QA/Admin.'
+            : 'Tahap 1 (pengerjaan teknis) berhasil disubmit. Menunggu seluruh anggota tim menyelesaikan absensi selfie Tahap 2.';
 
         return response()->json([
             'message' => $message,
@@ -239,10 +245,10 @@ class ComplaintController extends Controller
 
         $freshComplaint = $complaint->fresh(['evidence', 'attendances.technician', 'currentAssignment.technician']);
         $allAttended = $freshComplaint->allTeamMembersAttended();
-        $isResolved = $freshComplaint->status === ComplaintStatus::RESOLVED;
+        $isPhase1Done = (bool) ($freshComplaint->phase_1_completed_at || $freshComplaint->evidence);
 
-        $message = $isResolved
-            ? 'Absensi Anda tercatat dan seluruh tim telah lengkap! Tiket pengaduan resmi diselesaikan (RESOLVED).'
+        $message = ($isPhase1Done && $allAttended)
+            ? 'Absensi Anda tercatat dan seluruh tim telah lengkap! Tiket kini menunggu Validasi QA/PIC & Approval Admin.'
             : ($allAttended
                 ? 'Absensi Anda tercatat. Seluruh personel tim telah hadir di lokasi.'
                 : 'Absensi Anda berhasil dicatat. Menunggu rekan tim lainnya melakukan absensi.');
@@ -270,20 +276,13 @@ class ComplaintController extends Controller
      */
     public function attendances(Request $request, Complaint $complaint): JsonResponse
     {
-        if (! $this->canTechnicianAccess($request, $complaint)) {
+        if (! $request->user()->can('complaints.view') && ! $this->canTechnicianAccess($request, $complaint)) {
             abort(403, 'Akses ditolak.');
         }
 
         $attendances = $complaint->attendances()->with('technician:id,name,phone')->get();
-        $teamMembers = $complaint->assigned_team
-            ? User::role('Teknisi')->where('team', $complaint->assigned_team)->where('status', 'active')->get(['id', 'name', 'phone'])
-            : collect([]);
-
-        return response()->json([
-            'assigned_team' => $complaint->assigned_team,
-            'all_team_members_attended' => $complaint->allTeamMembersAttended(),
-            'team_members' => $teamMembers,
-            'attendances' => $attendances->map(fn ($att) => [
+        $mappedAttendances = $attendances->isNotEmpty()
+            ? $attendances->map(fn ($att) => [
                 'id' => $att->id,
                 'user_id' => $att->user_id,
                 'technician_name' => $att->technician?->name,
@@ -294,7 +293,30 @@ class ComplaintController extends Controller
                 'distance_meters' => $att->distance_meters ? (float) $att->distance_meters : null,
                 'is_within_radius' => (bool) $att->is_within_radius,
                 'clocked_at' => $att->clocked_at?->toIso8601String(),
-            ]),
+            ])
+            : $complaint->ticketAttendances()->with(['user:id,name,phone', 'selfieMedia'])->get()->map(fn ($att) => [
+                'id' => $att->id,
+                'user_id' => $att->user_id,
+                'technician_name' => $att->user?->name ?? 'Teknisi',
+                'technician_phone' => $att->user?->phone,
+                'selfie_url' => $att->selfieMedia?->url,
+                'latitude' => (float) $att->latitude,
+                'longitude' => (float) $att->longitude,
+                'distance_meters' => $att->distance_meters ? (float) $att->distance_meters : null,
+                'is_within_radius' => $att->geofence_status === 'inside_radius',
+                'clocked_at' => $att->captured_at?->toIso8601String(),
+            ]);
+
+        $team = $complaint->assignedTeam;
+        $teamMembers = $team
+            ? $team->activeUsers()->get(['users.id', 'users.name', 'users.phone'])
+            : collect([]);
+
+        return response()->json([
+            'assigned_team' => $team?->name,
+            'all_team_members_attended' => $complaint->allTeamMembersAttended(),
+            'team_members' => $teamMembers,
+            'attendances' => $mappedAttendances,
         ]);
     }
 

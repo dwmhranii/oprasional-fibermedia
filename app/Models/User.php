@@ -159,4 +159,20 @@ class User extends Authenticatable
     {
         return $this->hasMany(Device::class);
     }
+
+    public function qaTeams(): BelongsToMany
+    {
+        return $this->belongsToMany(Team::class, 'qa_team_mappings', 'qa_user_id', 'team_id')
+            ->withTimestamps();
+    }
+
+    public function getTeamAttribute(): ?string
+    {
+        return $this->currentTeam?->name ?? $this->teams()->first()?->name;
+    }
+
+    public function getTeamIdAttribute(): ?int
+    {
+        return $this->currentTeam?->id ?? $this->teams()->first()?->id;
+    }
 }

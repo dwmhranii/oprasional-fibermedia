@@ -16,7 +16,7 @@ class CustomerStoreRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'nik' => ['nullable', 'string', 'regex:/^\d{16}$/'],
+            'nik' => ['required', 'string', 'regex:/^\d{16}$/'],
             'phone' => ['required', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255'],
             'address' => ['required', 'string', 'max:1000'],

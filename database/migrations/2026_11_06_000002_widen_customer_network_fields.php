@@ -11,6 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'sqlite') {
+            // SQLite menyimpan string dengan panjang dinamis; menjalankan ->change() akan membangun ulang tabel dan menghapus klausa WHERE pada partial unique index.
+            return;
+        }
+
         Schema::table('customers', function (Blueprint $table) {
             $table->string('remote_address', 150)->nullable()->change();
             $table->string('rate_limit', 150)->nullable()->change();
@@ -22,6 +27,10 @@ return new class extends Migration
      */
     public function down(): void
     {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'sqlite') {
+            return;
+        }
+
         Schema::table('customers', function (Blueprint $table) {
             $table->string('remote_address', 45)->nullable()->change();
             $table->string('rate_limit', 50)->nullable()->change();

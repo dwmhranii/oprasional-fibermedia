@@ -335,7 +335,8 @@ class NetworkApiController extends Controller
         $query = Odc::with('olt')->withCount('odps')->orderBy('code', 'asc');
         if ($request->filled('search')) {
             $s = $request->input('search');
-            $query->where(fn ($q) => $q->where('code', 'like', "%{$s}%")->orWhere('name', 'like', "%{$s}%"));
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(fn ($q) => $q->where('code', $likeOp, "%{$s}%")->orWhere('name', $likeOp, "%{$s}%"));
         }
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
@@ -406,7 +407,8 @@ class NetworkApiController extends Controller
         $query = Odp::with('odc')->orderBy('code', 'asc');
         if ($request->filled('search')) {
             $s = $request->input('search');
-            $query->where(fn ($q) => $q->where('code', 'like', "%{$s}%")->orWhere('name', 'like', "%{$s}%"));
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(fn ($q) => $q->where('code', $likeOp, "%{$s}%")->orWhere('name', $likeOp, "%{$s}%"));
         }
         if ($request->filled('odc_id')) {
             $query->where('odc_id', $request->input('odc_id'));

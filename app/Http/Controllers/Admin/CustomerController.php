@@ -17,11 +17,30 @@ use App\Utils\IdentifierGenerator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class CustomerController extends Controller
 {
+    /**
+     * Auto-Search Duplikat & Blacklist (PRD Addendum 13 Nov 2026).
+     */
+    public function checkDuplicate(Request $request): JsonResponse
+    {
+        $duplicateCheckService = app(\App\Modules\Customer\Services\DuplicateCheckService::class);
+        $result = $duplicateCheckService->check(
+            $request->all(),
+            $request->input('exclude_submission_id')
+        );
+
+        return response()->json([
+            'success' => true,
+            'is_duplicate' => $result['has_duplicate'],
+            ...$result,
+        ]);
+    }
+
     /**
      * Export customers to Excel (.xlsx) dengan 35 kolom.
      * NIK dan Password hanya disertakan jika pengguna memiliki izin 'customers.view_secret'.
@@ -198,19 +217,22 @@ class CustomerController extends Controller
             $query->whereDate('expires_at', '<=', $request->input('expires_to'));
         }
 
-        // Pencarian trigram / fuzzy (nama, ID, telepon, username, ODP)
+        // Pencarian trigram / fuzzy (nama, ID, telepon, username, ODP) - Kompatibel MySQL & PostgreSQL
         if ($request->filled('search')) {
             $s = trim((string) $request->input('search'));
-            $query->where(function ($q) use ($s) {
-                $q->where('customer_code', 'like', "%{$s}%")
-                    ->orWhere('name', 'like', "%{$s}%")
-                    ->orWhere('phone', 'like', "%{$s}%")
-                    ->orWhere('phone_normalized', 'like', "%{$s}%")
-                    ->orWhere('username', 'like', "%{$s}%")
-                    ->orWhere('address', 'like', "%{$s}%")
-                    ->orWhereHas('odp', function ($oq) use ($s) {
-                        $oq->where('code', 'like', "%{$s}%")
-                            ->orWhere('name', 'like', "%{$s}%");
+            $isPgsql = DB::connection()->getDriverName() === 'pgsql';
+            $likeOp = $isPgsql ? 'ilike' : 'like';
+
+            $query->where(function ($q) use ($s, $likeOp) {
+                $q->where('customer_code', $likeOp, "%{$s}%")
+                    ->orWhere('name', $likeOp, "%{$s}%")
+                    ->orWhere('phone', $likeOp, "%{$s}%")
+                    ->orWhere('phone_normalized', $likeOp, "%{$s}%")
+                    ->orWhere('username', $likeOp, "%{$s}%")
+                    ->orWhere('address', $likeOp, "%{$s}%")
+                    ->orWhereHas('odp', function ($oq) use ($s, $likeOp) {
+                        $oq->where('code', $likeOp, "%{$s}%")
+                            ->orWhere('name', $likeOp, "%{$s}%");
                     });
             });
         }
@@ -232,6 +254,87 @@ class CustomerController extends Controller
         $customers = $query->paginate($perPage);
 
         return CustomerResource::collection($customers);
+    }
+
+    /**
+     * Ambil seluruh data titik koordinat pelanggan untuk peta sebaran operasional.
+     */
+    public function mapPoints(Request $request): JsonResponse
+    {
+        $this->ensureSynced();
+
+        $query = Customer::query()
+            ->select([
+                'id',
+                'customer_code',
+                'name',
+                'phone',
+                'address',
+                'latitude',
+                'longitude',
+                'status',
+                'package',
+                'odp_code',
+                'odp_port',
+                'wilayah',
+                'debt',
+            ])
+            ->whereNotNull('latitude')
+            ->where('latitude', '<>', 0)
+            ->whereNotNull('longitude')
+            ->where('longitude', '<>', 0)
+            ->whereBetween('latitude', [-9.0, -6.5])
+            ->whereBetween('longitude', [110.5, 115.5]);
+
+        if ($request->filled('status') && $request->status !== 'all') {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->filled('wilayah') && $request->wilayah !== 'all') {
+            $query->where('wilayah', $request->wilayah);
+        }
+
+        if ($request->filled('service_type') && $request->service_type !== 'all') {
+            $query->where('service_type', $request->service_type);
+        }
+
+        if ($request->filled('package_id') && $request->package_id !== 'all') {
+            $query->where('package_id', $request->package_id);
+        }
+
+        if ($request->filled('odp_id') && $request->odp_id !== 'all') {
+            $query->where('odp_id', $request->odp_id);
+        }
+
+        if ($request->filled('installed_by_team_id') && $request->installed_by_team_id !== 'all') {
+            $query->where('installed_by_team_id', $request->installed_by_team_id);
+        }
+
+        if ($request->filled('sales_id') && $request->sales_id !== 'all') {
+            $query->where('sales_id', $request->sales_id);
+        }
+
+        if ($request->input('has_debt') === 'true') {
+            $query->where('debt', '>', 0);
+        }
+
+        if ($request->filled('search')) {
+            $s = trim($request->search);
+            $query->where(function ($q) use ($s) {
+                $q->where('name', 'ILIKE', "%{$s}%")
+                    ->orWhere('customer_code', 'ILIKE', "%{$s}%")
+                    ->orWhere('phone', 'ILIKE', "%{$s}%")
+                    ->orWhere('address', 'ILIKE', "%{$s}%");
+            });
+        }
+
+        $customers = $query->orderBy('id', 'asc')->get();
+
+        return response()->json([
+            'success' => true,
+            'total' => $customers->count(),
+            'data' => $customers,
+        ]);
     }
 
     /**

@@ -8,11 +8,14 @@ export type WorkOrderStatus =
   | 'in_progress' 
   | 'phase_1_done' 
   | 'phase_1_submitted' 
+  | 'phase_1_completed'
   | 'phase_2_done' 
   | 'phase_2_complete'
   | 'submitted'
   | 'approved'
+  | 'resolved'
   | 'completed' 
+  | 'closed'
   | 'returned' 
   | 'cancelled';
 
@@ -36,7 +39,21 @@ export interface WorkOrderItem {
   coordinates?: WorkOrderCoordinates;
   priority: WorkOrderPriority;
   status: WorkOrderStatus | string;
+  is_admin_finalized?: boolean;
+  lifecycle_stage?: string;
+  lifecycle_label?: string;
+  review_tier?: string;
+  is_rework?: boolean;
+  is_flagged?: boolean;
+  is_qa_waiting?: boolean;
+  sla_pause_reason_type?: 'customer' | 'validation' | null;
   assigned_team?: string;
+  review_status?: string;
+  review_flags?: string[];
+  qa_submitted_at?: string | null;
+  qa_deadline_at?: string | null;
+  qa_bypassed_timeout?: boolean;
+  is_qa_expired?: boolean;
   is_two_phase: boolean;
   phase_1_done: boolean;
   phase_2_done: boolean;
@@ -44,24 +61,36 @@ export interface WorkOrderItem {
   auto_reassign_due_at?: string | null;
   sla_due_at: string | null;
   is_sla_breached: boolean;
+  is_paused?: boolean;
+  sla_paused_at?: string | null;
+  pause_reason?: string | null;
   created_at: string;
 }
 
-export type WorkOrderTab = 
-  | 'all' 
-  | 'unassigned' 
-  | 'waiting_acceptance' 
-  | 'in_progress' 
-  | 'needs_review' 
-  | 'completed';
+export type WorkOrderTab =
+  | 'all'
+  | 'unassigned'
+  | 'waiting_acceptance'
+  | 'in_progress'
+  | 'pending_customer'
+  | 'qa_review'
+  | 'admin_approval'
+  | 'needs_review'
+  | 'completed'
+  | 'cancelled';
 
 export interface WorkOrderCounts {
   all: number;
   unassigned: number;
   waiting_acceptance: number;
   in_progress: number;
-  needs_review: number;
+  pending_customer?: number;
+  qa_review: number;
+  admin_approval: number;
+  needs_review?: number;
   completed: number;
+  cancelled?: number;
+  sla_breached?: number;
 }
 
 export interface FleetTeamMember {

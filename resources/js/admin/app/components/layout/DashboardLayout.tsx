@@ -38,6 +38,8 @@ import {
   CheckSquare,
   FileSpreadsheet,
   ChevronsUpDown,
+  Palette,
+  Check,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
@@ -56,6 +58,13 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { CommandPalette, FlatMenuItem } from '../common/CommandPalette';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { toast } from 'sonner';
+import {
+  ADMIN_THEME_PRESETS,
+  getSavedAdminTheme,
+  saveAdminTheme,
+  AdminThemeId,
+  AdminThemePreset,
+} from '../../config/themePresets';
 
 interface ApiMenuItem {
   title: string;
@@ -102,6 +111,38 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   const [pwaModalOpen, setPwaModalOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
+  // Tema Warna Navigasi & Sidebar (5 Pilihan Warna)
+  const [adminTheme, setAdminThemeState] = useState<AdminThemePreset>(() => getSavedAdminTheme());
+
+  useEffect(() => {
+    const handleThemeChange = (e: any) => {
+      const themeId = e.detail;
+      const preset = ADMIN_THEME_PRESETS.find((p) => p.id === themeId);
+      if (preset) {
+        setAdminThemeState(preset);
+      }
+    };
+    window.addEventListener('fm-admin:theme-changed', handleThemeChange);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'fm-admin:sidebar_theme') {
+        setAdminThemeState(getSavedAdminTheme());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('fm-admin:theme-changed', handleThemeChange);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  const handleSelectTheme = (id: AdminThemeId) => {
+    const updated = saveAdminTheme(id);
+    setAdminThemeState(updated);
+    toast.success(`Tema ${updated.name} Diterapkan`, {
+      description: updated.subtitle,
+    });
+  };
+
   // Collapsed sections in sidebar (persisted in localStorage with try/catch)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
     try {
@@ -143,7 +184,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
       const next = { ...prev, [groupName]: !prev[groupName] };
       try {
         localStorage.setItem('fm-admin:sidebar_collapsed_groups', JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
     setTimeout(checkScrollShadows, 150);
@@ -155,7 +196,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         const next = !prev;
         try {
           localStorage.setItem('fm-admin:sidebar_collapsed', String(next));
-        } catch {}
+        } catch { }
         return next;
       });
     } else {
@@ -206,6 +247,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
       return await apiClient.get('/menu/badges');
     },
     refetchInterval: 60000,
+    refetchIntervalInBackground: false,
+    staleTime: 30000,
   });
 
   const badges: Record<string, number> = useMemo(() => {
@@ -320,7 +363,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             const next = { ...prev, [group.group]: false };
             try {
               localStorage.setItem('fm-admin:sidebar_collapsed_groups', JSON.stringify(next));
-            } catch {}
+            } catch { }
             return next;
           });
         }
@@ -399,9 +442,12 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
     <div className="min-h-screen bg-background text-foreground transition-colors flex">
       {/* Top Navbar */}
       <header
-        className={`fixed top-0 right-0 h-16 bg-card/95 backdrop-blur-xs border-b border-border z-20 transition-all duration-300 ${
-          isCollapsed ? 'lg:left-20' : 'lg:left-64'
-        } left-0`}
+        style={{
+          backgroundColor: adminTheme.headerBg,
+          borderColor: adminTheme.headerBorder,
+        }}
+        className={`fixed top-0 right-0 h-16 border-b z-20 transition-all duration-300 shadow-sm ${isCollapsed ? 'lg:left-20' : 'lg:left-64'
+          } left-0`}
       >
         <div className="h-full px-4 flex items-center justify-between">
           {/* Mobile hamburger button */}
@@ -409,17 +455,17 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             <Button
               variant="ghost"
               size="icon"
-              className="text-muted-foreground hover:bg-muted"
+              className="text-white/80 hover:bg-white/10 hover:text-white"
               onClick={toggleSidebar}
               aria-label="Toggle Menu"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </Button>
             <div
-              className="flex items-center cursor-pointer select-none"
+              className="flex items-center cursor-pointer select-none py-1"
               onClick={() => navigate('/dashboard')}
             >
-              <img src="/logo-fibermedia.png" alt="Fibermedia" className="h-7 object-contain" />
+              <img src="/logo-fibermedia.png" alt="Fibermedia" className="h-7 object-contain drop-shadow-xs" />
             </div>
           </div>
 
@@ -428,50 +474,110 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
-              className="w-full flex items-center justify-between px-3.5 py-1.5 text-xs text-muted-foreground bg-muted/60 hover:bg-muted rounded-lg border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="w-full flex items-center justify-between px-3.5 py-1.5 text-xs text-white/80 bg-white/10 hover:bg-white/15 rounded-lg border border-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 backdrop-blur-xs"
             >
-              <div className="flex items-center space-x-2">
-                <Search className="w-3.5 h-3.5 text-muted-foreground" />
-                <span>Pencarian cepat (menu, pelanggan, tiket)...</span>
+              <div className="flex items-center space-x-2 min-w-0">
+                <Search className="w-3.5 h-3.5 text-white/70 shrink-0" />
+                <span className="truncate">Pencarian cepat (menu, pelanggan, tiket)...</span>
               </div>
-              <kbd className="px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground bg-card border border-border rounded">
+              <kbd className="px-1.5 py-0.5 text-[10px] font-semibold text-white/90 bg-white/10 border border-white/20 rounded shrink-0">
                 Ctrl K
               </kbd>
             </button>
           </div>
 
-          {/* Right - Dark Mode Setting, Install PWA, Notifications & User */}
-          <div className="flex items-center space-x-2 sm:space-x-3 ml-auto">
+          {/* Right - Palette Color Selector, Dark Mode Setting, Install PWA, Notifications & User */}
+          <div className="flex items-center space-x-2 sm:space-x-2.5 ml-auto">
+            {/* Color Theme Selector Dropdown */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 px-2.5 text-white/90 hover:bg-white/10 hover:text-white flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5"
+                  title="Ubah Warna Tema Navigasi & Sidebar"
+                  aria-label="Pilih Warna Tema"
+                >
+                  <Palette className="w-3.5 h-3.5" />
+                  <span
+                    className="w-3 h-3 rounded-full ring-1 ring-white/60 shadow-xs"
+                    style={{ backgroundColor: adminTheme.swatchHex }}
+                  />
+                  <span className="hidden xl:inline text-xs font-medium">Tema Warna</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-72 p-3 bg-card border-border shadow-xl space-y-2">
+                <div className="flex items-center justify-between pb-1 border-b border-border">
+                  <DropdownMenuLabel className="p-0 text-xs font-bold text-foreground flex items-center gap-1.5">
+                    <Palette className="w-4 h-4 text-primary" />
+                    Warna Sidebar & Navbar
+                  </DropdownMenuLabel>
+                  <span className="text-[10px] text-muted-foreground font-medium">
+                    5 Pilihan Tematik
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground leading-snug">
+                  Pilih palet warna untuk membedakan bilah navigasi & sidebar secara tegas dari area kerja.
+                </p>
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  {ADMIN_THEME_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectTheme(preset.id)}
+                      className={`relative flex flex-col items-center justify-center p-2 rounded-lg border text-center transition-all ${adminTheme.id === preset.id
+                          ? 'border-primary ring-2 ring-primary/30 bg-primary/10 shadow-xs'
+                          : 'border-border hover:border-primary/40 hover:bg-muted/50'
+                        }`}
+                      title={`${preset.name} — ${preset.subtitle}`}
+                    >
+                      <span
+                        className="w-6 h-6 rounded-full shadow-sm mb-1.5 flex items-center justify-center ring-1 ring-black/10"
+                        style={{ backgroundColor: preset.swatchHex }}
+                      >
+                        {adminTheme.id === preset.id && (
+                          <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
+                        )}
+                      </span>
+                      <span className="text-[10px] font-semibold text-foreground truncate w-full">
+                        {preset.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             <ThemeToggle />
 
             <Button
               variant="outline"
               size="sm"
               onClick={handlePwaInstallClick}
-              className="hidden sm:flex items-center gap-1.5 border-border bg-muted/40 hover:bg-muted font-medium text-xs h-9 px-3 rounded-lg"
+              className="hidden sm:flex items-center gap-1.5 border-white/20 bg-white/10 hover:bg-white/20 text-white font-medium text-xs h-9 px-3 rounded-lg"
             >
               <Download className="w-3.5 h-3.5" />
               Pasang Aplikasi
             </Button>
 
-            <NotificationBell />
+            <NotificationBell className="text-white/90 hover:bg-white/10 hover:text-white" />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="flex items-center space-x-2.5 h-10 hover:bg-muted px-2">
-                  <Avatar className="w-8 h-8">
+                <Button variant="ghost" className="flex items-center space-x-2.5 h-10 hover:bg-white/10 px-2 text-white">
+                  <Avatar className="w-8 h-8 ring-1 ring-white/30">
                     {user?.avatar && (
                       <AvatarImage src={user.avatar} alt={user?.name || 'User'} className="object-cover" />
                     )}
-                    <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
+                    <AvatarFallback className="bg-white/20 text-white text-xs font-bold">
                       {getInitials(user?.name || '')}
                     </AvatarFallback>
                   </Avatar>
                   <div className="hidden sm:block text-left">
-                    <p className="text-xs font-semibold text-foreground truncate max-w-[120px]">
+                    <p className="text-xs font-semibold text-white truncate max-w-[120px]">
                       {user?.name}
                     </p>
-                    <p className="text-[10px] text-muted-foreground capitalize">
+                    <p className="text-[10px] text-white/70 capitalize">
                       {user?.role}
                     </p>
                   </div>
@@ -510,29 +616,35 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
       {/* Sidebar Navigation: 100dvh dengan 3 Bagian (Kepala, Tengah, Kaki) */}
       <aside
-        className={`fixed top-0 left-0 h-[100dvh] bg-card border-r border-border z-30 transition-all duration-300 ease-in-out flex flex-col justify-between ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        } ${isCollapsed ? 'lg:w-20' : 'lg:w-64'} w-64 lg:translate-x-0`}
+        style={{
+          backgroundColor: adminTheme.sidebarBg,
+          borderColor: adminTheme.sidebarBorder,
+        }}
+        className={`fixed top-0 left-0 h-[100dvh] border-r z-30 transition-all duration-300 ease-in-out flex flex-col justify-between shadow-xl ${mobileOpen ? 'translate-x-0' : '-translate-x-full'
+          } ${isCollapsed ? 'lg:w-20' : 'lg:w-64'} w-64 lg:translate-x-0`}
       >
         {/* BAGIAN 1: KEPALA SIDEBAR (Logo + Tombol Perkecil Menu) */}
-        <div className="h-16 px-3.5 border-b border-border flex items-center justify-between shrink-0 bg-card">
+        <div
+          style={{ borderColor: adminTheme.sidebarBorder }}
+          className="h-16 px-3.5 border-b flex items-center justify-between shrink-0"
+        >
           {!isCollapsed ? (
             <>
               <div
-                className="flex items-center cursor-pointer select-none"
+                className="flex items-center cursor-pointer select-none py-1"
                 onClick={() => navigate('/dashboard')}
                 title="Dashboard Fibermedia"
               >
                 <img
                   src="/logo-fibermedia.png"
                   alt="Fibermedia"
-                  className="h-8 object-contain"
+                  className="h-8 object-contain drop-shadow-xs"
                 />
               </div>
               <Button
                 variant="ghost"
                 size="icon"
-                className="hidden lg:inline-flex text-muted-foreground hover:bg-muted hover:text-foreground h-8 w-8"
+                className="hidden lg:inline-flex text-white/70 hover:bg-white/10 hover:text-white h-8 w-8"
                 onClick={toggleSidebar}
                 title="Perkecil Menu"
                 aria-label="Perkecil Menu"
@@ -545,7 +657,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-primary hover:bg-muted h-9 w-9"
+                className="text-white hover:bg-white/10 h-9 w-9"
                 onClick={toggleSidebar}
                 title="Perbesar Menu"
                 aria-label="Perbesar Menu"
@@ -560,26 +672,27 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         <div className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
           {/* Scroll shadow top */}
           <div
-            className={`absolute top-0 left-0 right-0 h-4 bg-gradient-to-b from-card to-transparent pointer-events-none z-10 transition-opacity duration-200 ${
-              hasScrollTop ? 'opacity-100' : 'opacity-0'
-            }`}
+            style={{
+              background: `linear-gradient(to bottom, ${adminTheme.sidebarBg}, transparent)`,
+            }}
+            className={`absolute top-0 left-0 right-0 h-4 pointer-events-none z-10 transition-opacity duration-200 ${hasScrollTop ? 'opacity-100' : 'opacity-0'
+              }`}
           />
-
 
           {/* Area Scroll Menu Utama */}
           <div
             ref={navScrollRef}
-            className="flex-1 overflow-y-auto px-2 py-2 space-y-1.5 min-h-0 overflow-x-hidden scrollbar-thin scrollbar-thumb-border hover:scrollbar-thumb-muted-foreground/40"
+            className="flex-1 overflow-y-auto px-2 py-2 space-y-1.5 min-h-0 overflow-x-hidden scrollbar-thin scrollbar-thumb-white/20 hover:scrollbar-thumb-white/40"
           >
             <nav aria-label="Menu Utama" className="space-y-2">
               {isMenuLoading && menuGroups.length === 0 && (
                 <div className="space-y-2 p-2" aria-busy="true">
-                  <div className="h-3.5 bg-muted/60 animate-pulse rounded w-2/3 mb-2" />
-                  <div className="h-8 bg-muted/40 animate-pulse rounded-lg" />
-                  <div className="h-8 bg-muted/40 animate-pulse rounded-lg" />
-                  <div className="h-3.5 bg-muted/60 animate-pulse rounded w-1/2 mt-4 mb-2" />
-                  <div className="h-8 bg-muted/40 animate-pulse rounded-lg" />
-                  <div className="h-8 bg-muted/40 animate-pulse rounded-lg" />
+                  <div className="h-3.5 bg-white/20 animate-pulse rounded w-2/3 mb-2" />
+                  <div className="h-8 bg-white/10 animate-pulse rounded-lg" />
+                  <div className="h-8 bg-white/10 animate-pulse rounded-lg" />
+                  <div className="h-3.5 bg-white/20 animate-pulse rounded w-1/2 mt-4 mb-2" />
+                  <div className="h-8 bg-white/10 animate-pulse rounded-lg" />
+                  <div className="h-8 bg-white/10 animate-pulse rounded-lg" />
                 </div>
               )}
 
@@ -595,20 +708,22 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                         type="button"
                         aria-expanded={!isGroupCollapsed}
                         onClick={() => toggleGroup(group.group)}
-                        className="w-full flex items-center justify-between px-2.5 py-1 cursor-pointer select-none text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded"
+                        className="w-full flex items-center justify-between px-2.5 py-1 cursor-pointer select-none text-[10px] font-bold uppercase tracking-wider text-white/50 hover:text-white/90 transition-colors focus-visible:outline-none rounded"
                       >
                         <span className="truncate">{group.group}</span>
                         <ChevronDown
-                          className={`w-3 h-3 transition-transform duration-200 ${
-                            isGroupCollapsed ? '-rotate-90' : ''
-                          }`}
+                          className={`w-3 h-3 transition-transform duration-200 text-white/50 ${isGroupCollapsed ? '-rotate-90' : ''
+                            }`}
                         />
                       </button>
                     )}
 
                     {/* Divider di mode Collapsed */}
                     {!isNoGroup && isCollapsed && (
-                      <div className="my-1.5 border-t border-border mx-1.5" />
+                      <div
+                        style={{ borderColor: adminTheme.sidebarBorder }}
+                        className="my-1.5 border-t mx-1.5"
+                      />
                     )}
 
                     {/* Group Items */}
@@ -625,8 +740,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                             if (!isAvailable) {
                               e.preventDefault();
                               toast.info(
-                                `Modul ${item.title} segera hadir setelah ${
-                                  item.available_from_phase || 'fase berikutnya'
+                                `Modul ${item.title} segera hadir setelah ${item.available_from_phase || 'fase berikutnya'
                                 }.`
                               );
                               return;
@@ -647,22 +761,21 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                                   ? `${item.title} — Tersedia setelah ${item.available_from_phase || 'fase berikutnya'}`
                                   : item.title
                               }
-                              className={`relative w-full flex items-center justify-between px-2.5 h-9 rounded-lg text-xs font-medium transition-all group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                !isAvailable
-                                  ? 'opacity-60 cursor-not-allowed hover:bg-muted/40 text-muted-foreground'
+                              className={`relative w-full flex items-center justify-between px-2.5 h-9 rounded-lg text-xs font-medium transition-all group focus-visible:outline-none ${!isAvailable
+                                  ? 'opacity-40 cursor-not-allowed hover:bg-white/5 text-white/50'
                                   : isActive
-                                  ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
-                                  : 'text-foreground hover:bg-muted'
-                              } ${isCollapsed ? 'justify-center px-0' : ''}`}
+                                    ? `${adminTheme.activeItemClass}`
+                                    : 'text-white/80 hover:text-white hover:bg-white/10'
+                                } ${isCollapsed ? 'justify-center px-0' : ''}`}
                             >
                               <div className="flex items-center space-x-2.5 min-w-0">
                                 <span
                                   className={
                                     isActive
-                                      ? 'text-primary-foreground'
+                                      ? 'text-inherit'
                                       : !isAvailable
-                                      ? 'text-muted-foreground/60'
-                                      : 'text-muted-foreground group-hover:text-foreground'
+                                        ? 'text-white/40'
+                                        : 'text-white/70 group-hover:text-white'
                                   }
                                 >
                                   {renderIcon(item.icon)}
@@ -674,7 +787,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
                               {/* Label "Segera" untuk menu modul fase berikutnya */}
                               {!isCollapsed && !isAvailable && (
-                                <span className="text-[9px] px-1.5 py-0.2 rounded font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                                <span className="text-[9px] px-1.5 py-0.2 rounded font-semibold bg-white/10 text-white/80 border border-white/20">
                                   Segera
                                 </span>
                               )}
@@ -682,11 +795,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                               {/* Badge angka di Desktop Expanded */}
                               {!isCollapsed && isAvailable && hasBadge && (
                                 <Badge
-                                  className={`h-4 px-1.5 text-[9px] font-bold ${
-                                    isActive
-                                      ? 'bg-primary-foreground text-primary'
-                                      : 'bg-destructive text-destructive-foreground'
-                                  }`}
+                                  className={`h-4 px-1.5 text-[9px] font-bold ${isActive
+                                      ? 'bg-white text-slate-900 shadow-xs'
+                                      : 'bg-rose-500 text-white shadow-xs'
+                                    }`}
                                 >
                                   {formatBadgeDisplay(badgeCount)}
                                   <span className="sr-only">tindakan diperlukan</span>
@@ -696,7 +808,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                               {/* Dot Badge di Collapsed Mode */}
                               {isCollapsed && isAvailable && hasBadge && (
                                 <span
-                                  className="absolute top-1 right-2 w-3.5 h-3.5 rounded-full bg-destructive text-destructive-foreground text-[8px] font-bold flex items-center justify-center shadow-2xs"
+                                  className="absolute top-1 right-2 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-bold flex items-center justify-center shadow-xs"
                                   title={`${badgeCount} butuh tindakan`}
                                 >
                                   {formatBadgeDisplay(badgeCount)}
@@ -716,36 +828,41 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
           {/* Scroll shadow bottom */}
           <div
-            className={`absolute bottom-0 left-0 right-0 h-4 bg-gradient-to-t from-card to-transparent pointer-events-none z-10 transition-opacity duration-200 ${
-              hasScrollBottom ? 'opacity-100' : 'opacity-0'
-            }`}
+            style={{
+              background: `linear-gradient(to top, ${adminTheme.sidebarBg}, transparent)`,
+            }}
+            className={`absolute bottom-0 left-0 right-0 h-4 pointer-events-none z-10 transition-opacity duration-200 ${hasScrollBottom ? 'opacity-100' : 'opacity-0'
+              }`}
           />
         </div>
 
         {/* BAGIAN 3: KAKI SIDEBAR (Kartu "Peran Saat Ini" Ringkas 1 Baris) */}
-        <div className="p-2 border-t border-border bg-card shrink-0 space-y-2">
+        <div
+          style={{ borderColor: adminTheme.sidebarBorder }}
+          className="p-2 border-t bg-black/20 shrink-0 space-y-2"
+        >
           {!isCollapsed && user?.role === 'admin' && (
-            <div className="p-2 rounded-lg bg-primary/5 border border-primary/20 text-xs">
+            <div className="p-2 rounded-lg bg-white/10 border border-white/15 text-xs">
               <div className="flex items-start gap-2">
-                <Smartphone className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <div className="text-muted-foreground leading-snug">
-                  <span className="font-semibold text-foreground block text-[11px]">Absen Harian</span>
+                <Smartphone className="w-4 h-4 text-white/90 shrink-0 mt-0.5" />
+                <div className="text-white/80 leading-snug">
+                  <span className="font-semibold text-white block text-[11px]">Absen Harian</span>
                   <span className="text-[10px]">Buka aplikasi PWA di ponsel Anda untuk absen.</span>
                 </div>
               </div>
             </div>
           )}
           {!isCollapsed ? (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-border/70 bg-muted/30">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/10">
               <div className="flex items-center gap-2 min-w-0">
-                <Avatar className="w-6 h-6 shrink-0 ring-1 ring-border">
+                <Avatar className="w-6 h-6 shrink-0 ring-1 ring-white/30">
                   {user?.avatar && <AvatarImage src={user.avatar} alt={user?.name || ''} />}
-                  <AvatarFallback className="text-[10px] bg-primary/10 text-primary font-bold">
+                  <AvatarFallback className="text-[10px] bg-white/20 text-white font-bold">
                     {getInitials(user?.name || '')}
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 leading-tight">
-                  <div className="text-xs font-semibold text-foreground truncate max-w-[105px]">
+                  <div className="text-xs font-semibold text-white truncate max-w-[105px]">
                     {user?.name}
                   </div>
                 </div>
@@ -753,12 +870,12 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               <div className="flex items-center gap-1.5 shrink-0">
                 <Badge
                   variant="outline"
-                  className="text-[9px] px-1.5 py-0 h-4 capitalize font-semibold bg-background"
+                  className="text-[9px] px-1.5 py-0 h-4 capitalize font-semibold bg-white/15 text-white border-white/20"
                 >
                   {user?.role}
                 </Badge>
                 <span
-                  className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-background shrink-0 animate-pulse"
+                  className="w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-white/40 shrink-0 animate-pulse"
                   title="Status: Aktif"
                 />
               </div>
@@ -768,10 +885,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               className="flex items-center justify-center py-1 relative group cursor-pointer"
               title={`${user?.name} (${user?.role}) — Aktif`}
             >
-              <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary font-bold text-xs flex items-center justify-center border border-border">
+              <div className="w-7 h-7 rounded-lg bg-white/15 text-white font-bold text-xs flex items-center justify-center border border-white/20">
                 {getInitials(user?.name || '')}
               </div>
-              <span className="absolute bottom-0.5 right-4 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-card" />
+              <span className="absolute bottom-0.5 right-4 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-black/40" />
             </div>
           )}
         </div>
@@ -779,9 +896,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
       {/* Main Content Area */}
       <main
-        className={`pt-16 transition-all duration-300 ease-in-out min-h-screen flex-1 ${
-          isCollapsed ? 'lg:pl-20' : 'lg:pl-64'
-        }`}
+        className={`pt-16 transition-all duration-300 ease-in-out min-h-screen flex-1 min-w-0 ${isCollapsed ? 'lg:pl-20' : 'lg:pl-64'
+          }`}
       >
         <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
           {children || <Outlet />}

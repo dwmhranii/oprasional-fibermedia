@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 
-export const NotificationBell: React.FC = () => {
+export const NotificationBell: React.FC<{ className?: string }> = ({ className = '' }) => {
   const { notifications, isLoading, isError, markAsRead, markAllAsRead } = useNotifications();
   const navigate = useNavigate();
 
@@ -92,7 +92,7 @@ export const NotificationBell: React.FC = () => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative">
+        <Button variant="ghost" size="icon" className={`relative ${className}`}>
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
             <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white">

@@ -432,9 +432,14 @@ class KpiService
         })
             ->whereBetween('created_at', [$startDate, $endDate])
             ->where(function ($q) {
-                $q->whereNull('duplicate_warnings')
-                    ->orWhere('duplicate_warnings', '[]')
-                    ->orWhere('duplicate_warnings', '');
+                $driver = DB::connection()->getDriverName();
+                $q->whereNull('duplicate_warnings');
+                if ($driver === 'pgsql') {
+                    $q->orWhereRaw("duplicate_warnings::text IN ('[]', '\"\"', '')");
+                } else {
+                    $q->orWhere('duplicate_warnings', '[]')
+                        ->orWhere('duplicate_warnings', '');
+                }
             })
             ->count();
 

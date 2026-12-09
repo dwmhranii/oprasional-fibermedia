@@ -12,12 +12,14 @@ use App\Http\Resources\ComplaintDetailResource;
 use App\Http\Resources\ComplaintResource;
 use App\Models\Complaint;
 use App\Models\ComplaintAssignment;
+use App\Models\Customer;
 use App\Models\User;
 use App\Services\ComplaintAssignmentService;
 use App\Services\ComplaintService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 
 class ComplaintController extends Controller
 {
@@ -32,7 +34,7 @@ class ComplaintController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $user = $request->user();
-        $query = Complaint::with(['createdBy', 'currentAssignment.technician'])
+        $query = Complaint::with(['createdBy', 'currentAssignment.technician', 'assignedTeam', 'evidence', 'phase2Requirements'])
             ->filter($request->all())
             ->orderByDesc('created_at');
 
@@ -51,24 +53,57 @@ class ComplaintController extends Controller
     /**
      * GET /api/admin/complaints/stats
      */
-    public function stats(): JsonResponse
+    public function stats(Request $request): JsonResponse
     {
         $now = now();
         $startOfDay = $now->copy()->startOfDay();
+        $user = $request->user();
+        $lifecycleService = app(\App\Services\TicketLifecycleService::class);
+        $qaEnabled = $lifecycleService->isQaCheckingEnabled();
+
+        $baseQuery = Complaint::query();
+        if ($user && ! $user->can('complaints.view')) {
+            $baseQuery->where(function ($q) use ($user) {
+                $q->where('created_by_id', $user->id)
+                    ->orWhere('created_by', $user->name);
+            });
+        }
+
+        $driver = DB::connection()->getDriverName();
+        $diffHoursExpr = match ($driver) {
+            'sqlite' => 'AVG((strftime(\'%s\', resolved_at) - strftime(\'%s\', created_at)) / 3600.0)',
+            'pgsql' => 'AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 3600.0)',
+            default => 'AVG(TIMESTAMPDIFF(HOUR, created_at, resolved_at))',
+        };
+
+        $stageCount = fn (string $stage) => $lifecycleService->applyComplaintStageFilter(clone $baseQuery, $stage, $qaEnabled)->count();
+
+        $unassigned = $stageCount(\App\Services\TicketLifecycleService::STAGE_UNASSIGNED);
+        $inProgress = $stageCount(\App\Services\TicketLifecycleService::STAGE_IN_PROGRESS);
+        $pendingCustomer = $stageCount(\App\Services\TicketLifecycleService::STAGE_PENDING_CUSTOMER);
+        $qaReview = $stageCount(\App\Services\TicketLifecycleService::STAGE_QA_REVIEW);
+        $adminApproval = $stageCount(\App\Services\TicketLifecycleService::STAGE_ADMIN_APPROVAL);
+        $completed = $stageCount(\App\Services\TicketLifecycleService::STAGE_COMPLETED);
+        $cancelled = $stageCount(\App\Services\TicketLifecycleService::STAGE_CANCELLED);
 
         $stats = [
-            'total' => Complaint::count(),
-            'open' => Complaint::where('status', ComplaintStatus::OPEN->value)->count(),
-            'assigned' => Complaint::where('status', ComplaintStatus::ASSIGNED->value)->count(),
-            'in_progress' => Complaint::where('status', ComplaintStatus::IN_PROGRESS->value)->count(),
-            'pending_customer' => Complaint::where('status', ComplaintStatus::PENDING_CUSTOMER->value)->count(),
-            'resolved' => Complaint::where('status', ComplaintStatus::RESOLVED->value)->count(),
-            'resolved_today' => Complaint::where('status', ComplaintStatus::RESOLVED->value)->where('resolved_at', '>=', $startOfDay)->count(),
-            'closed' => Complaint::where('status', ComplaintStatus::CLOSED->value)->count(),
-            'sla_breached' => Complaint::where('is_sla_breached', true)->count(),
-            'avg_resolve_hours' => round(Complaint::whereNotNull('resolved_at')
-                ->selectRaw('AVG(TIMESTAMPDIFF(HOUR, created_at, resolved_at)) as avg_hours')
-                ->value('avg_hours') ?? 0, 1),
+            'total' => (clone $baseQuery)->count(),
+            'unassigned' => $unassigned,
+            'in_progress' => $inProgress,
+            'pending_customer' => $pendingCustomer,
+            'qa_review' => $qaReview,
+            'admin_approval' => $adminApproval,
+            'completed' => $completed,
+            'cancelled' => $cancelled,
+            'open' => (clone $baseQuery)->where('status', ComplaintStatus::OPEN->value)->count(),
+            'assigned' => (clone $baseQuery)->where('status', ComplaintStatus::ASSIGNED->value)->count(),
+            'resolved' => (clone $baseQuery)->where('status', ComplaintStatus::RESOLVED->value)->count(),
+            'resolved_today' => (clone $baseQuery)->where('status', ComplaintStatus::RESOLVED->value)->where('resolved_at', '>=', $startOfDay)->count(),
+            'closed' => (clone $baseQuery)->where('status', ComplaintStatus::CLOSED->value)->count(),
+            'sla_breached' => (clone $baseQuery)->where('is_sla_breached', true)->count(),
+            'avg_resolve_hours' => round((float) ((clone $baseQuery)->whereNotNull('resolved_at')
+                ->selectRaw("{$diffHoursExpr} as avg_hours")
+                ->value('avg_hours') ?? 0), 1),
         ];
 
         return response()->json(['data' => $stats]);
@@ -177,42 +212,67 @@ class ComplaintController extends Controller
     }
 
     /**
+     * Cari semua tiket pengaduan aktif milik pelanggan berdasarkan ID, nomor telepon, atau kode pelanggan.
+     */
+    protected function findActiveComplaintsForCustomer(?int $customerId, ?string $phone, ?string $code)
+    {
+        $cleanPhone = $phone ? trim($phone) : null;
+        $cleanCode = $code ? trim($code) : null;
+
+        if (! $customerId && ! $cleanPhone && ! $cleanCode) {
+            return collect();
+        }
+
+        $activeValues = array_map(fn ($s) => $s->value, ComplaintStatus::activeStatuses());
+
+        return Complaint::where(function ($q) use ($customerId, $cleanPhone, $cleanCode) {
+            if ($customerId) {
+                $q->orWhere('customer_id', $customerId);
+            }
+            if ($cleanPhone) {
+                $q->orWhere('customer_phone', $cleanPhone);
+            }
+            if ($cleanCode) {
+                $q->orWhere('customer_code', $cleanCode);
+            }
+        })
+            ->whereIn('status', $activeValues)
+            ->latest('id')
+            ->get();
+    }
+
+    /**
      * GET /api/admin/complaints/check-duplicate
      */
     public function checkDuplicate(Request $request): JsonResponse
     {
         $request->validate([
+            'customer_id' => 'nullable|integer',
             'phone' => 'nullable|string',
             'customer_code' => 'nullable|string',
         ]);
 
+        $customerId = $request->integer('customer_id') ?: null;
         $phone = $request->query('phone');
         $code = $request->query('customer_code');
 
-        if (! $phone && ! $code) {
+        if (! $customerId && ! $phone && ! $code) {
             return response()->json([
                 'has_duplicate' => false,
                 'existing_ticket' => null,
+                'active_complaints' => [],
             ]);
         }
 
-        $activeValues = array_map(fn ($s) => $s->value, ComplaintStatus::activeStatuses());
-
-        $existing = Complaint::where(function ($q) use ($phone, $code) {
-            if ($phone) {
-                $q->orWhere('customer_phone', $phone);
-            }
-            if ($code) {
-                $q->orWhere('customer_code', $code);
-            }
-        })
-            ->whereIn('status', $activeValues)
-            ->latest('id')
-            ->first();
+        $activeComplaints = $this->findActiveComplaintsForCustomer($customerId, $phone, $code);
+        $existing = $activeComplaints->first();
 
         // Cek apakah pelanggan berada di bawah gangguan massal yang sedang aktif
         $openIncident = null;
-        $customer = Customer::where(function ($q) use ($phone, $code) {
+        $customer = Customer::where(function ($q) use ($customerId, $phone, $code) {
+            if ($customerId) {
+                $q->orWhere('id', $customerId);
+            }
             if ($phone) {
                 $q->orWhere('phone', $phone);
             }
@@ -237,8 +297,9 @@ class ComplaintController extends Controller
         }
 
         return response()->json([
-            'has_duplicate' => (bool) $existing,
+            'has_duplicate' => $activeComplaints->isNotEmpty(),
             'existing_ticket' => $existing ? new ComplaintResource($existing) : null,
+            'active_complaints' => ComplaintResource::collection($activeComplaints)->resolve(),
             'has_open_incident' => (bool) $openIncident,
             'open_incident' => $openIncident,
         ]);
@@ -279,6 +340,28 @@ class ComplaintController extends Controller
                         ->setStatusCode(200);
                 }
             }
+        }
+
+        // Blokir pembuatan tiket ganda jika pelanggan masih memiliki tiket pengaduan aktif
+        $activeComplaints = $this->findActiveComplaintsForCustomer(
+            $request->integer('customer_id') ?: null,
+            $request->input('customer_phone'),
+            $request->input('customer_code')
+        );
+
+        if ($activeComplaints->isNotEmpty()) {
+            $first = $activeComplaints->first();
+            $statusLabel = $first->status instanceof ComplaintStatus
+                ? $first->status->label()
+                : (string) $first->status;
+
+            return response()->json([
+                'success' => false,
+                'message' => "Tidak dapat membuat tiket baru: pelanggan masih memiliki tiket aktif ({$first->ticket_number} — {$statusLabel}). Selesaikan atau batalkan tiket aktif terlebih dahulu.",
+                'has_duplicate' => true,
+                'existing_ticket' => new ComplaintResource($first),
+                'active_complaints' => ComplaintResource::collection($activeComplaints)->resolve(),
+            ], 422);
         }
 
         $complaint = $this->complaintService->create($request->validated(), $request->user());
@@ -331,11 +414,16 @@ class ComplaintController extends Controller
             'customer',
             'createdBy',
             'verifiedBy',
+            'assignedTeam',
             'currentAssignment.technician',
             'assignments.technician',
             'evidence',
+            'media',
             'logs.actor',
             'attendances.technician',
+            'ticketAttendances.user',
+            'ticketAttendances.selfieMedia',
+            'phase2Requirements',
         ]);
 
         return new ComplaintDetailResource($complaint);
@@ -356,15 +444,33 @@ class ComplaintController extends Controller
             ], 403);
         }
 
-        $assignment = ($team || $technicianId)
-            ? $this->assignmentService->assignAsSuperadmin($complaint, $team, $technicianId, $request->validated('notes'), $user)
-            : $this->assignmentService->assignAsAdmin($complaint, $request->validated('notes'), $user);
+        if (! app(\App\Modules\Dispatch\Services\DispatchService::class)->canModifyAssignment($complaint)) {
+            return response()->json([
+                'message' => 'Penugasan tim tidak dapat diubah karena teknisi sudah dalam perjalanan (OTW), sedang bekerja, atau tiket telah selesai.',
+            ], 422);
+        }
 
-        return response()->json([
-            'message' => "Tiket berhasil ditugaskan ke {$assignment->assigned_team}.",
-            'assignment' => $assignment->load('technician'),
-            'complaint' => new ComplaintDetailResource($complaint->fresh(['currentAssignment.technician', 'teamMembers'])),
-        ]);
+        try {
+            $assignment = ($team || $technicianId)
+                ? $this->assignmentService->assignAsSuperadmin($complaint, $team, $technicianId, $request->validated('notes'), $user)
+                : $this->assignmentService->assignAsAdmin($complaint, $request->validated('notes'), $user);
+
+            $assignedTeamName = $complaint->fresh()->assignedTeam?->name ?? $assignment->assigned_team ?? 'Tim Teknisi';
+
+            return response()->json([
+                'message' => "Tiket berhasil ditugaskan ke {$assignedTeamName}.",
+                'assignment' => $assignment->load('technician'),
+                'complaint' => new ComplaintDetailResource($complaint->fresh(['currentAssignment.technician', 'teamMembers', 'assignedTeam'])),
+            ]);
+        } catch (\DomainException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'message' => 'Gagal menugaskan tiket: '.$e->getMessage(),
+            ], 500);
+        }
     }
 
     /**

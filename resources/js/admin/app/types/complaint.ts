@@ -3,14 +3,25 @@
  * Fibermedia Provisioning FE
  */
 
+export type TicketLifecycleStage =
+  | 'unassigned'
+  | 'in_progress'
+  | 'pending_customer'
+  | 'qa_review'
+  | 'admin_approval'
+  | 'completed'
+  | 'cancelled';
+
 export type ComplaintStatus =
   | 'open'              // Tiket baru dibuat oleh Admin
+  | 'unassigned'        // Belum ditugaskan ke tim
+  | 'escalated_to_admin'// Eskalasi ke Admin
   | 'assigned'          // Sudah ditugaskan ke teknisi
   | 'in_progress'       // Teknisi sedang menangani
   | 'pending_customer'  // Menunggu respons pelanggan (SLA dijeda)
-  | 'phase_1_completed' // Tahap 1 Selesai (menunggu absensi tim / rekan)
-  | 'resolved'          // Teknisi selesai & bukti/absen lengkap
-  | 'closed'            // Admin memverifikasi bukti & menutup tiket (final)
+  | 'phase_1_completed' // Tahap 1 Selesai (menunggu absensi tim / QA)
+  | 'resolved'          // Selesai dikerjakan lapangan, menunggu approval Admin
+  | 'closed'            // Admin menyetujui & menutup tiket (final)
   | 'cancelled'         // Dibatalkan oleh Admin (final)
   | 'reopened';         // Dibuka kembali (maks 7 hari dari closed)
 
@@ -40,6 +51,9 @@ export interface TeamMember {
   id: number;
   name: string;
   phone?: string;
+  has_checked_in?: boolean;
+  check_in_time?: string | null;
+  attendance_status?: 'hadir' | 'belum_absen' | 'sudah_pulang' | 'izin' | 'sakit' | string;
 }
 
 export interface AvailableTeam {
@@ -50,6 +64,10 @@ export interface AvailableTeam {
   active_tickets_count: number;
   technicians: TeamMember[];
   is_available: boolean;
+  is_attended_today?: boolean;
+  attended_members_count?: number;
+  total_members_count?: number;
+  attendance_summary?: string;
 }
 
 export interface ComplaintEvidence {
@@ -191,6 +209,27 @@ export interface Complaint {
   incident_id?: number | null;
   affected_customers?: any[];
 
+  // QA & SLA Timeout
+  lifecycle_stage?: TicketLifecycleStage;
+  lifecycle_label?: string;
+  review_tier?: string;
+  is_admin_finalized?: boolean;
+  is_rework?: boolean;
+  is_flagged?: boolean;
+  is_qa_waiting?: boolean;
+  is_sla_paused?: boolean;
+  sla_pause_reason_type?: 'customer' | 'validation' | null;
+  review_status?: string;
+  review_flags?: string[];
+  reviewed_by?: number;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  review_note?: string;
+  qa_submitted_at?: string;
+  qa_deadline_at?: string;
+  qa_bypassed_timeout?: boolean;
+  is_qa_expired?: boolean;
+
   created_at: string;
   updated_at: string;
 }
@@ -207,6 +246,15 @@ export interface ComplaintListItem {
   subject: string;
   status: ComplaintStatus;
   priority: ComplaintPriority;
+  lifecycle_stage?: TicketLifecycleStage;
+  lifecycle_label?: string;
+  review_tier?: string;
+  is_admin_finalized?: boolean;
+  is_rework?: boolean;
+  is_flagged?: boolean;
+  is_qa_waiting?: boolean;
+  is_sla_paused?: boolean;
+  sla_pause_reason_type?: 'customer' | 'validation' | null;
   assigned_to_name?: string;
   assigned_team?: string;
   is_mass?: boolean;
@@ -215,7 +263,16 @@ export interface ComplaintListItem {
   sla_resolve_due_at?: string;
   is_sla_breached: boolean;
   phase_1_completed_at?: string;
+  phase_2_completed_at?: string;
   all_team_members_attended?: boolean;
+  review_status?: string;
+  qa_submitted_at?: string;
+  qa_deadline_at?: string;
+  qa_bypassed_timeout?: boolean;
+  is_qa_expired?: boolean;
+  resolved_at?: string;
+  verified_at?: string;
+  closed_at?: string;
   created_at: string;
   updated_at?: string;
 }
@@ -223,10 +280,15 @@ export interface ComplaintListItem {
 // Statistik Complaint Dashboard
 export interface ComplaintStats {
   total: number;
+  unassigned: number;
   open: number;
   assigned: number;
   in_progress: number;
   pending_customer: number;
+  qa_review: number;
+  admin_approval: number;
+  completed: number;
+  cancelled: number;
   resolved: number;
   resolved_today: number;
   closed: number;
@@ -312,6 +374,7 @@ export interface ComplaintReasonPayload {
 
 // Filter List
 export interface ComplaintFilters {
+  lifecycle_stage?: 'all' | TicketLifecycleStage;
   status?: string;
   priority?: string;
   category?: string;
@@ -322,6 +385,7 @@ export interface ComplaintFilters {
   date_to?: string;
   period?: string;
   sla_breached?: boolean;
+  is_sla_breached?: boolean;
   type?: 'all' | 'individual' | 'mass';
   page?: number;
   per_page?: number;

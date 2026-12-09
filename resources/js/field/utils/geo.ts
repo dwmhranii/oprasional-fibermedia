@@ -24,12 +24,14 @@ export function calculateDistanceMeters(
   return Math.round(R * c);
 }
 
+export const TICKET_LOCATION_TOLERANCE_METERS = 15;
+
 /**
- * Evaluates geofence status based on PRD requirements:
+ * Evaluates geofence status based on strict requirements:
  * - Inside: distance <= radius (and accuracy <= radius)
  * - Outside: distance > radius
- * - Low Accuracy: GPS accuracy is worse than radius (e.g., accuracy > 50m), cannot guarantee real position
- * - Unverified: customer or office has no coordinates
+ * - Low Accuracy: GPS accuracy is worse than radius (e.g., accuracy > 15m), cannot guarantee real position
+ * - Unverified: customer or office has no coordinates, or device GPS has not locked
  */
 export function evaluateGeofence(
   currentLat: number,
@@ -37,13 +39,28 @@ export function evaluateGeofence(
   currentAccuracy: number,
   targetLat: number,
   targetLng: number,
-  radiusMeters: number = 50
+  radiusMeters: number = TICKET_LOCATION_TOLERANCE_METERS
 ): {
   distanceMeters: number;
   status: GeofenceStatus;
   isAllowed: boolean;
 } {
-  if (!targetLat || !targetLng) {
+  if (!targetLat || !targetLng || !Number.isFinite(targetLat) || !Number.isFinite(targetLng)) {
+    return {
+      distanceMeters: 0,
+      status: 'unverified',
+      isAllowed: false,
+    };
+  }
+
+  if (
+    !currentLat ||
+    !currentLng ||
+    !Number.isFinite(currentLat) ||
+    !Number.isFinite(currentLng) ||
+    !Number.isFinite(currentAccuracy) ||
+    currentAccuracy <= 0
+  ) {
     return {
       distanceMeters: 0,
       status: 'unverified',
@@ -58,7 +75,7 @@ export function evaluateGeofence(
     targetLng
   );
 
-  // If GPS accuracy is worse than the radius itself (e.g. accuracy is 75m for a 50m fence)
+  // Wajib keduanya ketat: jarak <= radiusMeters DAN akurasi sinyal GPS <= radiusMeters
   if (currentAccuracy > radiusMeters) {
     return {
       distanceMeters,
@@ -86,35 +103,35 @@ export function evaluateGeofence(
  * Standard test locations for rapid verification
  */
 export const DEFAULT_OFFICE_COORDINATES = {
-  name: 'Kantor Pusat Fibermedia (Jl. Merdeka No. 10)',
-  latitude: -6.2087634,
-  longitude: 106.845599,
+  name: 'Kantor Pusat Fibermedia Bululawang',
+  latitude: -8.0820213,
+  longitude: 112.6381638,
   radius_meters: 50,
 };
 
 export const SIMULATION_LOCATIONS = [
   {
     label: 'Di Dalam Kantor (Valid 12m)',
-    lat: -6.20874,
-    lng: 106.84562,
+    lat: -8.08225,
+    lng: 112.63882,
     accuracy: 8,
   },
   {
     label: 'Di Batas Geofence Kantor (42m)',
-    lat: -6.20845,
-    lng: 106.84575,
+    lat: -8.08198,
+    lng: 112.63895,
     accuracy: 12,
   },
   {
     label: 'Di Luar Radius Kantor (145m - Ditolak)',
-    lat: -6.2075,
-    lng: 106.8465,
+    lat: -8.0811,
+    lng: 112.6393,
     accuracy: 10,
   },
   {
     label: 'GPS Akurasi Rendah (Akurasi ±90m)',
-    lat: -6.20876,
-    lng: 106.8456,
+    lat: -8.0823205,
+    lng: 112.6387948,
     accuracy: 95,
   },
 ];

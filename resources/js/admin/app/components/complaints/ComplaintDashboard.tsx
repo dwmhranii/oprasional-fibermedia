@@ -5,47 +5,96 @@ import {
   Plus,
   Clock,
   Wrench,
-  PauseCircle,
   AlertTriangle,
-  CheckCircle2,
   RefreshCw,
+  Layers,
+  ShieldCheck,
+  CheckCheck,
 } from 'lucide-react';
 import { Button } from '../ui/button';
+import { PageHeader } from '../../../../shared/ui/PageHeader';
+import { StatCards, StatItem } from '../../../../shared/ui/StatCards';
+import { LIFECYCLE_TAB_LABELS, ACTIONS } from '../../../../shared/i18n/id';
 import { useAdminComplaints, useComplaintStats } from '../../hooks/useComplaints';
 import { ComplaintFilterBar } from './ComplaintFilterBar';
 import { ComplaintList } from './ComplaintList';
-import type { ComplaintFilters } from '../../types/complaint';
+import type { ComplaintFilters, TicketLifecycleStage } from '../../types/complaint';
+
+type ComplaintTabKey = 'all' | TicketLifecycleStage;
 
 export const ComplaintDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
+  const [activeTab, setActiveTab] = useState<ComplaintTabKey>(() => {
+    const tabParam = searchParams.get('lifecycle_stage') || searchParams.get('filter') || searchParams.get('status');
+    if (tabParam === 'unassigned') return 'unassigned';
+    if (tabParam === 'review') return 'admin_approval';
+    if (tabParam && ['in_progress', 'pending_customer', 'qa_review', 'admin_approval', 'completed', 'cancelled'].includes(tabParam)) {
+      return tabParam as ComplaintTabKey;
+    }
+    return 'all';
+  });
+
   const [filters, setFilters] = useState<ComplaintFilters>(() => {
     const status = searchParams.get('status') || undefined;
     const period = searchParams.get('period') || undefined;
-    return { page: 1, per_page: 10, status, period };
+    const filterParam = searchParams.get('filter');
+    const lifecycleStage = filterParam === 'review' ? 'admin_approval' : (filterParam === 'unassigned' ? 'unassigned' : undefined);
+    const type = filterParam === 'massal' ? 'mass' : undefined;
+    return {
+      page: 1,
+      per_page: 10,
+      status: filterParam ? undefined : status,
+      lifecycle_stage: lifecycleStage,
+      type,
+      period,
+    };
   });
 
   useEffect(() => {
     const status = searchParams.get('status') || undefined;
     const period = searchParams.get('period') || undefined;
+    const filterParam = searchParams.get('filter');
+    const lifecycleStage =
+      filterParam === 'review'
+        ? 'admin_approval'
+        : filterParam === 'unassigned'
+        ? 'unassigned'
+        : undefined;
+
+    if (lifecycleStage) {
+      setActiveTab(lifecycleStage);
+    } else if (status === 'open') {
+      setActiveTab('unassigned');
+    } else if (!filterParam && !status) {
+      setActiveTab('all');
+    }
+
     setFilters((prev) => ({
       ...prev,
-      status,
+      status: filterParam ? undefined : status,
+      lifecycle_stage: lifecycleStage,
+      type: filterParam === 'massal' ? 'mass' : prev.type,
       period,
       page: 1,
     }));
   }, [searchParams]);
 
   const { data: statsData, isLoading: isLoadingStats } = useComplaintStats();
-  const { data: complaintsData, isLoading: isLoadingList, refetch } = useAdminComplaints(filters);
+  const { data: complaintsData, isLoading: isLoadingList, refetch, isFetching } = useAdminComplaints(filters);
 
   const stats = statsData || {
     total: 0,
+    unassigned: 0,
     open: 0,
     assigned: 0,
     in_progress: 0,
     pending_customer: 0,
+    qa_review: 0,
+    admin_approval: 0,
+    completed: 0,
+    cancelled: 0,
     resolved: 0,
     resolved_today: 0,
     closed: 0,
@@ -53,135 +102,168 @@ export const ComplaintDashboard: React.FC = () => {
     avg_resolve_hours: 0,
   };
 
-  const handleStatCardClick = (statusKey?: string, isBreached?: boolean) => {
-    if (isBreached) {
-      setFilters((prev) => ({ ...prev, status: undefined, sla_breached: true, page: 1 }));
-    } else {
-      setFilters((prev) => ({ ...prev, status: statusKey, sla_breached: undefined, page: 1 }));
-    }
+  const handleTabSelect = (tab: ComplaintTabKey) => {
+    setActiveTab(tab);
+    setFilters((prev) => ({
+      ...prev,
+      lifecycle_stage: tab === 'all' ? undefined : tab,
+      status: undefined,
+      sla_breached: undefined,
+      is_sla_breached: undefined,
+      page: 1,
+    }));
   };
 
+  const handleBreachedCardClick = () => {
+    setActiveTab('all');
+    setFilters((prev) => ({
+      ...prev,
+      lifecycle_stage: undefined,
+      status: undefined,
+      sla_breached: true,
+      is_sla_breached: true,
+      page: 1,
+    }));
+  };
+
+  const statItems: StatItem[] = [
+    {
+      id: 'total',
+      title: 'Semua Tiket',
+      value: stats.total,
+      subtitle: 'Total pengaduan tercatat',
+      icon: Layers,
+      variant: 'primary',
+      onClick: () => handleTabSelect('all'),
+    },
+    {
+      id: 'unassigned',
+      title: LIFECYCLE_TAB_LABELS.unassigned,
+      value: stats.unassigned,
+      subtitle: 'Menunggu penugasan tim',
+      icon: Clock,
+      variant: 'warning',
+      onClick: () => handleTabSelect('unassigned'),
+    },
+    {
+      id: 'active_work',
+      title: 'Dikerjakan & Dijeda',
+      value: stats.in_progress + stats.pending_customer,
+      subtitle: `${stats.in_progress} aktif • ${stats.pending_customer} dijeda`,
+      icon: Wrench,
+      variant: 'info',
+      onClick: () => handleTabSelect('in_progress'),
+    },
+    {
+      id: 'qa_review',
+      title: LIFECYCLE_TAB_LABELS.qa_review,
+      value: stats.qa_review,
+      subtitle: 'Tinjauan 1 (batas 15 mnt)',
+      icon: ShieldCheck,
+      variant: 'primary',
+      onClick: () => handleTabSelect('qa_review'),
+    },
+    {
+      id: 'admin_approval',
+      title: LIFECYCLE_TAB_LABELS.admin_approval,
+      value: stats.admin_approval,
+      subtitle: 'Siap keputusan akhir Admin',
+      icon: CheckCheck,
+      variant: 'success',
+      onClick: () => handleTabSelect('admin_approval'),
+    },
+    {
+      id: 'sla_breached',
+      title: 'SLA Terlampaui',
+      value: stats.sla_breached,
+      subtitle: 'Melewati batas target SLA',
+      icon: AlertTriangle,
+      variant: stats.sla_breached > 0 ? 'danger' : 'neutral',
+      onClick: handleBreachedCardClick,
+    },
+  ];
+
+  const lifecycleTabs: { key: ComplaintTabKey; label: string; count: number }[] = [
+    { key: 'all', label: LIFECYCLE_TAB_LABELS.all, count: stats.total },
+    { key: 'unassigned', label: LIFECYCLE_TAB_LABELS.unassigned, count: stats.unassigned },
+    { key: 'in_progress', label: LIFECYCLE_TAB_LABELS.in_progress, count: stats.in_progress },
+    { key: 'pending_customer', label: LIFECYCLE_TAB_LABELS.pending_customer, count: stats.pending_customer },
+    { key: 'qa_review', label: LIFECYCLE_TAB_LABELS.qa_review, count: stats.qa_review },
+    { key: 'admin_approval', label: LIFECYCLE_TAB_LABELS.admin_approval, count: stats.admin_approval },
+    { key: 'completed', label: LIFECYCLE_TAB_LABELS.completed, count: stats.completed },
+    { key: 'cancelled', label: LIFECYCLE_TAB_LABELS.cancelled, count: stats.cancelled },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-16">
-      {/* Top Banner & Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-xl border border-gray-200 dark:border-slate-800 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 rounded-lg">
-              <MessageSquareWarning className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-gray-900 dark:text-white">
-                Manajemen Pengaduan Pelanggan
-              </h1>
-              <p className="text-xs text-gray-500 dark:text-slate-400">
-                Pencatatan dari WhatsApp, penugasan teknisi otomatis (Round Robin), dan tracking SLA
-              </p>
-            </div>
-          </div>
-        </div>
+    <div className="w-full space-y-5 pb-16">
+      <PageHeader
+        title="Manajemen Pengaduan Pelanggan"
+        description="Pemisahan siklus hidup tiket dari penugasan, pengerjaan teknisi, Tinjauan 1 QA/PIC (15 menit), hingga Approval Admin."
+        actions={
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => refetch()}
+              disabled={isFetching}
+              className="text-xs h-9"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isFetching ? 'animate-spin' : ''}`} />
+              {ACTIONS.reload}
+            </Button>
 
-        <div className="flex items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => refetch()}
-            className="text-xs h-9 text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white border-gray-200 dark:border-slate-700"
-          >
-            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-            Muat Ulang
-          </Button>
+            <Button
+              size="sm"
+              onClick={() => navigate('/complaints/new')}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs h-9 shadow-xs"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              Buat Tiket Baru
+            </Button>
+          </div>
+        }
+      />
 
-          <Button
-            size="sm"
-            onClick={() => navigate('/complaints/new')}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs h-9 shadow-xs"
-          >
-            <Plus className="w-4 h-4 mr-1.5" />
-            ＋ Buat Tiket Baru
-          </Button>
-        </div>
-      </div>
+      {/* KPI Stat Cards */}
+      <StatCards items={statItems} columns={6} isLoading={isLoadingStats} className="mb-0!" />
 
-      {/* 4 Stat Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Tiket Baru (Open) */}
-        <div
-          onClick={() => handleStatCardClick('open')}
-          className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-200 dark:border-slate-800 shadow-xs cursor-pointer hover:border-blue-400 dark:hover:border-blue-500 hover:shadow-sm transition-all"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase">Tiket Baru (Open)</span>
-            <div className="p-1.5 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-lg">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-gray-900 dark:text-white">{stats.open}</span>
-            <span className="text-[11px] text-gray-400 dark:text-slate-500">belum ditugaskan</span>
-          </div>
-        </div>
-
-        {/* Card 2: Dikerjakan (In Progress) */}
-        <div
-          onClick={() => handleStatCardClick('in_progress')}
-          className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-200 dark:border-slate-800 shadow-xs cursor-pointer hover:border-amber-400 dark:hover:border-amber-500 hover:shadow-sm transition-all"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase">Sedang Dikerjakan</span>
-            <div className="p-1.5 bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 rounded-lg">
-              <Wrench className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-gray-900 dark:text-white">{stats.in_progress}</span>
-            <span className="text-[11px] text-gray-400 dark:text-slate-500">di tangan teknisi</span>
-          </div>
-        </div>
-
-        {/* Card 3: Pending Pelanggan */}
-        <div
-          onClick={() => handleStatCardClick('pending_customer')}
-          className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-200 dark:border-slate-800 shadow-xs cursor-pointer hover:border-orange-400 dark:hover:border-orange-500 hover:shadow-sm transition-all"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase">Pending Pelanggan</span>
-            <div className="p-1.5 bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 rounded-lg">
-              <PauseCircle className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-gray-900 dark:text-white">{stats.pending_customer}</span>
-            <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">SLA dijeda</span>
-          </div>
-        </div>
-
-        {/* Card 4: SLA Breached */}
-        <div
-          onClick={() => handleStatCardClick(undefined, true)}
-          className={`p-4 rounded-xl border shadow-xs cursor-pointer hover:shadow-sm transition-all ${
-            stats.sla_breached > 0
-              ? 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-300 dark:border-rose-900/60 text-rose-950 dark:text-rose-200 hover:border-rose-400'
-              : 'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-800'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-rose-700 dark:text-rose-400 uppercase">SLA Breached</span>
-            <div className="p-1.5 bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-400 rounded-lg">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-rose-900 dark:text-rose-200">{stats.sla_breached}</span>
-            <span className="text-[11px] text-rose-700 dark:text-rose-400 font-medium">melewati batas waktu</span>
-          </div>
+      {/* 8 Tab Siklus Hidup Tiket */}
+      <div className="bg-card p-2 rounded-2xl border border-border shadow-xs overflow-x-auto">
+        <div className="flex items-center gap-1.5 min-w-max">
+          {lifecycleTabs.map((tab) => {
+            const isActive = activeTab === tab.key && !filters.is_sla_breached;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => handleTabSelect(tab.key)}
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                    isActive
+                      ? 'bg-primary-foreground/20 text-primary-foreground'
+                      : 'bg-muted text-muted-foreground'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Filter Bar */}
+      {/* Filter Bar (tanpa status ganda karena sudah dipisah per Tab) */}
       <ComplaintFilterBar
         filters={filters}
-        onFilterChange={(newFilters) => setFilters(newFilters)}
+        hideStatus={true}
+        onFilterChange={(newFilters) => setFilters({ ...newFilters, lifecycle_stage: activeTab === 'all' ? undefined : activeTab })}
       />
 
       {/* Data Table */}

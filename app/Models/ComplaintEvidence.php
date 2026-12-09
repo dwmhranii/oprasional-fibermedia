@@ -19,6 +19,7 @@ class ComplaintEvidence extends Model
         'photos',
         'description',
         'resolution_category',
+        'opm_redaman',
         'submitted_at',
     ];
 

@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -48,12 +49,15 @@ class AuthController extends Controller
         $cleanDotInput = preg_replace('/\s*\.\s*/', '.', $loginInput);
         $alphanumericInput = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $loginInput));
 
+        $isPgsql = DB::connection()->getDriverName() === 'pgsql';
+        $likeOp = $isPgsql ? 'ilike' : 'like';
+
         // Prioritas Pencarian Pengguna yang Presisi (Mencegah "admin" mencocokkan "superadmin"):
-        // 1. Exact match pada email, telepon, atau nama lengkap
-        $user = User::where(function ($query) use ($loginInput, $cleanDotInput, $phoneAlternatives) {
-            $query->where('email', $loginInput)
-                ->orWhere('email', $cleanDotInput)
-                ->orWhere('name', $loginInput);
+        // 1. Exact match pada email, telepon, atau nama lengkap (case-insensitive via ilike pada Postgres)
+        $user = User::where(function ($query) use ($loginInput, $cleanDotInput, $phoneAlternatives, $likeOp) {
+            $query->where('email', $likeOp, $loginInput)
+                ->orWhere('email', $likeOp, $cleanDotInput)
+                ->orWhere('name', $likeOp, $loginInput);
             if (! empty($phoneAlternatives)) {
                 $query->orWhereIn('phone', $phoneAlternatives)->orWhere('phone', $loginInput);
             }
@@ -61,24 +65,24 @@ class AuthController extends Controller
 
         // 2. Exact match sebelum tanda @ (misal: "admin" -> "admin@example.com", "superadmin" -> "superadmin@example.com")
         if (! $user) {
-            $user = User::where(function ($query) use ($loginInput, $cleanDotInput, $cleanNameInput) {
-                $query->where('email', 'like', $loginInput.'@%')
-                    ->orWhere('email', 'like', $cleanDotInput.'@%')
+            $user = User::where(function ($query) use ($loginInput, $cleanDotInput, $cleanNameInput, $likeOp) {
+                $query->where('email', $likeOp, $loginInput.'@%')
+                    ->orWhere('email', $likeOp, $cleanDotInput.'@%')
                     ->orWhereRaw("LOWER(REPLACE(name, ' ', '')) = ?", [$cleanNameInput]);
             })->first();
         }
 
         // 3. Prefix match awal kata email atau nama (misal: "teknisi.a" -> "teknisi.a1@...")
         if (! $user) {
-            $user = User::where(function ($query) use ($loginInput, $cleanDotInput, $cleanNameInput, $alphanumericInput) {
-                $query->where('email', 'like', $loginInput.'%')
-                    ->orWhere('email', 'like', $cleanDotInput.'%')
-                    ->orWhere('name', 'like', $loginInput.'%')
-                    ->orWhereRaw("LOWER(REPLACE(name, ' ', '')) LIKE ?", [$cleanNameInput.'%']);
+            $user = User::where(function ($query) use ($loginInput, $cleanDotInput, $cleanNameInput, $alphanumericInput, $likeOp) {
+                $query->where('email', $likeOp, $loginInput.'%')
+                    ->orWhere('email', $likeOp, $cleanDotInput.'%')
+                    ->orWhere('name', $likeOp, $loginInput.'%')
+                    ->orWhereRaw("LOWER(REPLACE(name, ' ', '')) {$likeOp} ?", [$cleanNameInput.'%']);
 
                 if (! empty($alphanumericInput)) {
-                    $query->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(name, ' ', ''), '-', ''), '_', '')) LIKE ?", [$alphanumericInput.'%'])
-                        ->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(email, '.', ''), '-', ''), '_', '')) LIKE ?", [$alphanumericInput.'%']);
+                    $query->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(name, ' ', ''), '-', ''), '_', '')) {$likeOp} ?", [$alphanumericInput.'%'])
+                        ->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(email, '.', ''), '-', ''), '_', '')) {$likeOp} ?", [$alphanumericInput.'%']);
                 }
             })->first();
         }
@@ -89,13 +93,14 @@ class AuthController extends Controller
 
         $passwordMatches = false;
         if ($user) {
-            $candidates = array_unique([
-                $rawPassword,
-                $trimmedPassword,
-                lcfirst($rawPassword),
-                lcfirst($trimmedPassword),
-                strtolower($trimmedPassword),
-            ]);
+            $candidates = [$rawPassword];
+            if ($trimmedPassword !== $rawPassword) {
+                $candidates[] = $trimmedPassword;
+            }
+            $lcFirstTrimmed = lcfirst($trimmedPassword);
+            if ($lcFirstTrimmed !== $trimmedPassword && $lcFirstTrimmed !== $rawPassword) {
+                $candidates[] = $lcFirstTrimmed;
+            }
 
             foreach ($candidates as $candidate) {
                 if (Hash::check($candidate, $user->password)) {
@@ -138,8 +143,8 @@ class AuthController extends Controller
                     ->count();
 
                 if ($activeDeviceCount >= 2) {
-                    if (config('app.env') !== 'production') {
-                        // Di lingkungan non-produksi, cabut perangkat terlama agar pengujian browser/incognito tidak terblokir
+                    if (app()->isLocal()) {
+                        // Di lingkungan lokal, cabut perangkat terlama agar pengujian browser/incognito tidak terblokir
                         Device::where('user_id', $user->id)
                             ->whereNull('revoked_at')
                             ->orderBy('last_seen_at', 'asc')
@@ -171,23 +176,35 @@ class AuthController extends Controller
         // 1 sesi aktif: login mengakhiri sesi sebelumnya seketika (PRD Final v1.2)
         $user->tokens()->delete();
 
-        // Batas token: PWA 12 jam, Web Admin 4 jam
-        $expiresAt = $isFieldClient ? now()->addHours(12) : now()->addHours(4);
+        // Batas idle token: 2 jam tanpa interaksi (diperpanjang otomatis via heartbeat saat aktif)
+        $expiresAt = now()->addHours(2);
         $tokenName = $isFieldClient ? 'pwa_token' : 'admin_token';
 
         $token = $user->createToken($tokenName, ['*'], $expiresAt)->plainTextToken;
+
+        $teamModel = $user->currentTeam ?: $user->teams()->first();
+        $teamData = $teamModel ? [
+            'id' => $teamModel->id,
+            'name' => $teamModel->name,
+            'is_ready' => (bool) ($teamModel->is_ready ?? true),
+        ] : (! empty($user->team) ? [
+            'id' => \App\Models\Team::where('name', $user->team)->value('id') ?? 1,
+            'name' => $user->team,
+            'is_ready' => true,
+        ] : null);
 
         return $this->successResponse([
             'token' => $token,
             'access_token' => $token,
             'token_type' => 'Bearer',
             'expires_at' => $expiresAt->toIso8601String(),
+            'idle_timeout_minutes' => 120,
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
                 'phone' => $user->phone,
-                'team' => $user->team,
+                'team' => $teamData,
                 'roles' => $user->getRoleNames(),
                 'role' => $user->getRoleNames()->first(),
                 'permissions' => ($user->hasRole('Superadmin') || $user->hasRole('superadmin'))
@@ -213,11 +230,23 @@ class AuthController extends Controller
             ? \Spatie\Permission\Models\Permission::pluck('name')->toArray()
             : $user->getAllPermissions()->pluck('name')->toArray();
 
+        $teamModel = $user->currentTeam ?: $user->teams()->first();
+        $teamData = $teamModel ? [
+            'id' => $teamModel->id,
+            'name' => $teamModel->name,
+            'is_ready' => (bool) ($teamModel->is_ready ?? true),
+        ] : (! empty($user->team) ? [
+            'id' => \App\Models\Team::where('name', $user->team)->value('id') ?? 1,
+            'name' => $user->team,
+            'is_ready' => true,
+        ] : null);
+
         $userData = [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
             'phone' => $user->phone,
+            'team' => $teamData,
             'roles' => $user->getRoleNames(),
             'role' => $user->getRoleNames()->first(),
             'permissions' => $permissions,
@@ -229,11 +258,7 @@ class AuthController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'phone' => $user->phone,
-            'team' => $user->team ? [
-                'id' => $user->team->id,
-                'name' => $user->team->name,
-                'is_ready' => (bool) ($user->team->is_ready ?? true),
-            ] : null,
+            'team' => $teamData,
             'roles' => $user->getRoleNames(),
             'is_superadmin' => $isSuperadmin,
             'permissions' => $permissions,
@@ -242,11 +267,37 @@ class AuthController extends Controller
     }
 
     /**
+     * Perbarui masa berlaku token saat pengguna aktif berinteraksi (sliding idle timeout 2 jam).
+     */
+    public function heartbeat(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || $user->status !== 'active') {
+            return $this->errorResponse('Sesi tidak sah atau telah kedaluwarsa.', 401);
+        }
+
+        $expiresAt = now()->addHours(2);
+        $accessToken = $user->currentAccessToken();
+
+        if ($accessToken instanceof \Laravel\Sanctum\PersonalAccessToken) {
+            $accessToken->forceFill(['expires_at' => $expiresAt])->save();
+        }
+
+        return $this->successResponse([
+            'expires_at' => $expiresAt->toIso8601String(),
+            'idle_timeout_minutes' => 120,
+        ], 'Sesi diperpanjang.');
+    }
+
+    /**
      * Handle user logout by revoking the current token.
      */
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()->delete();
+        $accessToken = $request->user()?->currentAccessToken();
+        if ($accessToken instanceof \Laravel\Sanctum\PersonalAccessToken) {
+            $accessToken->delete();
+        }
 
         return $this->successResponse(null, 'Berhasil keluar.');
     }

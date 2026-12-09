@@ -17,7 +17,7 @@ class UploadSubmissionDocumentRequest extends FormRequest
     {
         return [
             'document_type' => ['required', new Enum(DocumentType::class)],
-            'file' => 'required|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            'file' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
         ];
     }
 }

@@ -10,6 +10,7 @@ use App\Models\CableTrack;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class CableTrackController extends Controller
@@ -23,7 +24,8 @@ class CableTrackController extends Controller
 
         if ($request->filled('search')) {
             $search = $request->input('search');
-            $query->where('name', 'like', "%{$search}%");
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where('name', $likeOp, "%{$search}%");
         }
 
         if ($request->filled('status')) {
@@ -37,9 +39,14 @@ class CableTrackController extends Controller
         if ($request->boolean('undrawn')) {
             // Belum digambar bila coordinates null atau kosong/kurang dari 2 titik
             $query->where(function ($q) {
+                $driver = DB::connection()->getDriverName();
                 $q->whereNull('coordinates')
-                    ->orWhere('coordinates', '[]')
                     ->orWhere('simplified_points_count', '<', 2);
+                if ($driver === 'pgsql') {
+                    $q->orWhereRaw("coordinates::text = '[]'");
+                } else {
+                    $q->orWhere('coordinates', '[]');
+                }
             });
         }
 

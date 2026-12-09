@@ -39,14 +39,48 @@ class MediaService
             $rawContent = file_get_contents($fileOrContent->getRealPath());
             $mime = $fileOrContent->getClientMimeType() ?: $fileOrContent->getMimeType() ?: 'image/jpeg';
         } elseif (is_string($fileOrContent)) {
+            // Jika dikirimkan URL media yang sudah ada di server, cari dan kembalikan Media tersebut langsung
+            if (preg_match('/\/api\/media\/(\d+)\/download/', $fileOrContent, $urlMatch)) {
+                $existing = Media::find($urlMatch[1]);
+                if ($existing) {
+                    return $existing;
+                }
+            }
+
+            // Jika berupa URL string (misal dari state frontend yang belum berubah), jangan simpan string URL sebagai berkas gambar
+            if (str_starts_with($fileOrContent, 'http://') || str_starts_with($fileOrContent, 'https://') || str_starts_with($fileOrContent, '/api/media/')) {
+                if ($mediable) {
+                    $existingKind = Media::where('mediable_type', get_class($mediable))
+                        ->where('mediable_id', $mediable->id)
+                        ->where('kind', $kind)
+                        ->latest('id')
+                        ->first();
+                    if ($existingKind) {
+                        return $existingKind;
+                    }
+                }
+                throw ValidationException::withMessages([
+                    'photo' => ['Format berkas tidak valid: URL string tidak dapat disimpan langsung sebagai berkas biner.'],
+                ]);
+            }
+
             if (preg_match('/^data:image\/(\w+);base64,/', $fileOrContent, $matches)) {
                 $mime = 'image/'.$matches[1];
                 $fileOrContent = substr($fileOrContent, strpos($fileOrContent, ',') + 1);
-                $rawContent = base64_decode($fileOrContent);
+                $rawContent = base64_decode($fileOrContent) ?: '';
             } elseif (base64_encode(base64_decode($fileOrContent, true) ?: '') === $fileOrContent) {
-                $rawContent = base64_decode($fileOrContent);
+                $rawContent = base64_decode($fileOrContent) ?: '';
             } else {
                 $rawContent = $fileOrContent;
+            }
+
+            // Deteksi otomatis format gambar dari magic bytes biner
+            if (str_starts_with($rawContent, "\x89PNG\r\n\x1a\n")) {
+                $mime = 'image/png';
+            } elseif (str_starts_with($rawContent, "\xFF\xD8\xFF")) {
+                $mime = 'image/jpeg';
+            } elseif (str_starts_with($rawContent, 'RIFF') && str_contains(substr($rawContent, 0, 16), 'WEBP')) {
+                $mime = 'image/webp';
             }
         }
 

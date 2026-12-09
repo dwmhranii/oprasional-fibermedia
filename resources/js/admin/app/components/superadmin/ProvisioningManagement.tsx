@@ -1,11 +1,41 @@
-import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useState, useEffect } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../ui/card';
+import { toast } from 'sonner';
+import {
+  Server,
+  Plus,
+  Eye,
+  Database,
+  CheckCircle,
+  Clock,
+  XCircle,
+  Users,
+  RefreshCw,
+  Sparkles,
+  ShieldCheck,
+} from 'lucide-react';
+
+import { PageHeader } from '../../../../shared/ui/PageHeader';
+import { StatCards, StatItem } from '../../../../shared/ui/StatCards';
+import { FilterBar } from '../../../../shared/ui/FilterBar';
+import { DataTable, ColumnDef } from '../../../../shared/ui/DataTable';
+import { StatusBadge } from '../../../../shared/ui/StatusBadge';
+import { UnifiedTicketDetailModal } from '../common/UnifiedTicketDetailModal';
+import { useAuth } from '../../context/AuthContext';
+import { apiClient } from '../../lib/api';
+import { useDebounce } from '../../hooks/useDebounce';
+import { formatDate } from '../../lib/formatters';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
-import { Input } from '../ui/input';
-import { Skeleton } from '../ui/skeleton';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../ui/dialog';
 import {
   Select,
   SelectContent,
@@ -13,58 +43,135 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../ui/table';
-import {
-  Search,
-  Plus,
-  Eye,
-  ChevronLeft,
-  ChevronRight,
-  AlertCircle,
-  Database,
-  Activity,
-  CheckCircle,
-  XCircle,
-  Clock,
-  RefreshCw,
-  Server,
-  Wifi,
-  Filter,
-  ArrowUpDown,
-  RotateCcw,
-} from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
-import { apiClient } from '../../lib/api';
-import { useDebounce } from '../../hooks/useDebounce';
-import { formatDate } from '../../lib/formatters';
 
 interface ProvisioningManagementProps {
   isEmbedded?: boolean;
+  initialStatusFilter?: string;
+  queueTab?: 'waiting_acc' | 'unassigned' | 'installation' | 'qa_validation' | 'admin_approval' | 'completed' | 'cancelled' | 'all';
+  onOpenWalkInModal?: () => void;
 }
 
-export const ProvisioningManagement: React.FC<ProvisioningManagementProps> = ({ isEmbedded = false }) => {
+export const ProvisioningManagement: React.FC<ProvisioningManagementProps> = ({
+  isEmbedded = false,
+  initialStatusFilter = 'all',
+  queueTab = 'all',
+  onOpenWalkInModal,
+}) => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { can, isSuperadmin } = useAuth();
+
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 400);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(initialStatusFilter);
   const [bfassStatusFilter, setBfassStatusFilter] = useState('all');
-  const [sortOrder, setSortOrder] = useState('desc');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  const canManage = isSuperadmin || can('psb.manage');
+  const canAssign = isSuperadmin || can('psb.manage') || can('complaints.assign') || can('workorders.view') || can('tasks.assign_manual') || can('assign_tasks');
+  const canCreate = isSuperadmin || can('submissions.create') || can('psb.manage');
+
+  // Query tim teknisi untuk modal penugasan manual
+  const { data: teamsData } = useQuery({
+    queryKey: ['teams', 'list'],
+    queryFn: async () => {
+      const res = await apiClient.get<any>('/teams');
+      return Array.isArray(res) ? res : res?.data || [];
+    },
+  });
+  const teams = Array.isArray(teamsData) ? teamsData : [];
+
+  // State untuk Quick Assign Modal & Unified Ticket Review Modal
+  const [quickAssignOpen, setQuickAssignOpen] = useState(false);
+  const [targetProv, setTargetProv] = useState<any>(null);
+  const [assignMode, setAssignMode] = useState<'auto' | 'manual'>('auto');
+  const [selectedAssignTeamId, setSelectedAssignTeamId] = useState('');
+  const [assignNotes, setAssignNotes] = useState('');
+  const [reviewModalTaskId, setReviewModalTaskId] = useState<number | null>(null);
+
+  const quickAssignMutation = useMutation({
+    mutationFn: async (payload: {
+      provId: number;
+      mode: 'auto' | 'manual';
+      teamId?: number;
+      reason: string;
+    }) => {
+      return await apiClient.post(`/provisionings/${payload.provId}/assign-task`, {
+        mode: payload.mode,
+        team_id: payload.teamId,
+        reason: payload.reason,
+      });
+    },
+    onSuccess: (res: any, vars) => {
+      if (vars.mode === 'auto') {
+        if (res?.success) {
+          toast.success(res?.message || 'Tiket berhasil dibagikan otomatis via Round Robin.');
+        } else {
+          toast.info(res?.message || 'Tidak ada tim siap saat ini untuk giliran Round Robin.');
+        }
+      } else {
+        toast.success(res?.message || 'Tim teknisi berhasil ditugaskan.');
+      }
+      setQuickAssignOpen(false);
+      setTargetProv(null);
+      setSelectedAssignTeamId('');
+      setAssignNotes('');
+      refetch();
+      queryClient.invalidateQueries({ queryKey: ['adminProvisionings'] });
+      queryClient.invalidateQueries({ queryKey: ['provisioningStats'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'work-orders'] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || 'Gagal memproses penugasan tim.');
+    },
+  });
+
+  const handleOpenQuickAssign = (prov: any) => {
+    setTargetProv(prov);
+    setAssignMode('auto');
+    setSelectedAssignTeamId('');
+    setAssignNotes('');
+    setQuickAssignOpen(true);
+  };
+
+  const handleQuickAssignSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetProv) return;
+
+    if (assignMode === 'manual' && !selectedAssignTeamId) {
+      toast.error('Pilih salah satu tim teknisi.');
+      return;
+    }
+
+    quickAssignMutation.mutate({
+      provId: targetProv.id,
+      mode: assignMode,
+      teamId: assignMode === 'manual' ? parseInt(selectedAssignTeamId) : undefined,
+      reason:
+        assignNotes.trim() ||
+        (assignMode === 'auto'
+          ? 'Penugasan otomatis Round Robin PSB oleh admin'
+          : 'Penugasan manual tim oleh admin'),
+    });
+  };
+
+  // Update status filter if initialStatusFilter changes
+  useEffect(() => {
+    if (initialStatusFilter) {
+      setStatusFilter(initialStatusFilter);
+      setPage(1);
+    }
+  }, [initialStatusFilter]);
 
   // Query live provisioning list
-  const { data, isLoading, isRefetching, isError, error, refetch } = useQuery({
+  const { data, isLoading, isRefetching, error, refetch } = useQuery({
     queryKey: [
       'adminProvisionings',
       'list',
       {
         page,
+        queueTab,
         status: statusFilter,
         bfass_status: bfassStatusFilter,
         search: debouncedSearch,
@@ -73,6 +180,9 @@ export const ProvisioningManagement: React.FC<ProvisioningManagementProps> = ({ 
     ],
     queryFn: async () => {
       let url = `/provisionings?page=${page}&per_page=10`;
+      if (queueTab && queueTab !== 'all') {
+        url += `&queue_tab=${queueTab}`;
+      }
       if (statusFilter && statusFilter !== 'all') {
         url += `&status=${statusFilter}`;
       }
@@ -97,7 +207,6 @@ export const ProvisioningManagement: React.FC<ProvisioningManagementProps> = ({ 
   const provisioningsList = data?.provisionings || [];
   const metaData = data?.meta || { current_page: 1, last_page: 1, total: 0 };
 
-  // Calculate statistics directly from loaded data or fallback API counts
   const totalCount = metaData.total || provisioningsList.length;
   const successCount = provisioningsList.filter(
     (p: any) => p.status === 'success' || p.status === 'completed'
@@ -117,473 +226,553 @@ export const ProvisioningManagement: React.FC<ProvisioningManagementProps> = ({ 
     setPage(1);
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case 'success':
-      case 'completed':
-        return (
-          <Badge className="bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60 font-bold">
-            Success
-          </Badge>
-        );
-      case 'processing':
-      case 'in_progress':
-        return (
-          <Badge className="bg-blue-100 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800/60 font-medium">
-            Processing
-          </Badge>
-        );
-      case 'ready':
-      case 'pending':
-        return (
-          <Badge className="bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60 font-medium">
-            Pending Queue
-          </Badge>
-        );
-      case 'failed':
-        return (
-          <Badge className="bg-red-100 dark:bg-red-950/50 text-red-800 dark:text-red-300 border-red-200 dark:border-red-800/60 font-bold">
-            Failed
-          </Badge>
-        );
-      default:
-        return <Badge variant="outline" className="capitalize dark:border-slate-700 dark:text-slate-300">{status || 'Draft'}</Badge>;
-    }
-  };
+  const statItems: StatItem[] = [
+    {
+      id: 'total',
+      title: 'Total Provisi',
+      value: totalCount,
+      subtitle: 'Semua status antrean',
+      icon: Database,
+      variant: 'default',
+    },
+    {
+      id: 'success',
+      title: 'Berhasil',
+      value: successCount,
+      subtitle: 'Selesai & terhubung',
+      icon: CheckCircle,
+      variant: 'success',
+    },
+    {
+      id: 'pending',
+      title: 'Antrean Pending',
+      value: pendingCount,
+      subtitle: 'Menunggu proses instalasi',
+      icon: Clock,
+      variant: 'warning',
+    },
+    {
+      id: 'failed',
+      title: 'Gagal Sinkron',
+      value: failedCount,
+      subtitle: 'Perlu provisi ulang',
+      icon: XCircle,
+      variant: 'danger',
+    },
+  ];
 
-  const getBfassBadge = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case 'success':
-      case 'synced':
-      case 'active':
-        return (
-          <Badge
-            variant="outline"
-            className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/50 font-semibold"
-          >
-            BFASS Synced
-          </Badge>
-        );
-      case 'pending':
-      case 'ready':
-        return (
-          <Badge
-            variant="outline"
-            className="bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/50 font-medium"
-          >
-            BFASS Pending
-          </Badge>
-        );
-      case 'failed':
-      case 'error':
-        return (
-          <Badge
-            variant="outline"
-            className="bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800/50 font-bold"
-          >
-            BFASS Error
-          </Badge>
-        );
-      default:
-        return (
-          <Badge variant="outline" className="bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700">
-            {status || 'Unsynced'}
-          </Badge>
-        );
-    }
-  };
+  const columns: ColumnDef<any>[] = [
+    {
+      key: 'provisioning_number',
+      header: 'No. Provisi & Sub ID',
+      sortable: true,
+      render: (prov) => (
+        <div className="space-y-0.5">
+          <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20 inline-block">
+            {prov.provisioning_number || `PRV-${prov.id}`}
+          </span>
+          <span className="text-[11px] text-muted-foreground font-mono block">
+            Sub ID: #{prov.submission_id || '-'}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: 'customer',
+      header: 'Pelanggan',
+      render: (prov) => {
+        const customerName =
+          prov.submission?.customer_name ||
+          prov.customer_name ||
+          prov.submission?.name ||
+          prov.submission?.customer?.name ||
+          prov.user?.name ||
+          '-';
+        const customerPhone =
+          prov.submission?.phone ||
+          prov.phone ||
+          prov.submission?.customer?.phone ||
+          '';
 
-  const formatBandwidth = (up?: any, down?: any) => {
-    if (!up && !down) return <span className="text-gray-400 text-xs font-normal">-</span>;
-    const formatSpeed = (val: any) => {
-      if (!val) return '0';
-      const num = Number(val);
-      return num >= 1000 ? `${(num / 1000).toFixed(0)}M` : `${num}K`;
-    };
-    return (
-      <div className="font-mono text-xs font-semibold whitespace-nowrap">
-        <span className="text-emerald-600">↑ {formatSpeed(up)}</span>
-        <span className="text-gray-300 mx-1">/</span>
-        <span className="text-blue-600">↓ {formatSpeed(down)}</span>
-      </div>
-    );
-  };
+        return (
+          <div className="space-y-0.5 max-w-[200px]">
+            <span className="font-semibold text-xs text-foreground block truncate" title={customerName}>
+              {customerName}
+            </span>
+            {customerPhone && (
+              <span className="text-[11px] text-muted-foreground font-mono block">
+                {customerPhone}
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'odp',
+      header: 'ODP',
+      render: (prov) => {
+        const displayOdp = prov.odp || prov.bfass_response?.manual_provisioning?.odp || '-';
+        return <span className="font-mono text-xs text-foreground">{displayOdp}</span>;
+      },
+    },
+    {
+      key: 'team',
+      header: 'Tim Teknisi',
+      render: (prov) => {
+        const assignedTeamName = prov.assigned_team || prov.tasks?.[0]?.assigned_team;
+        const taskId = prov.task_id || prov.tasks?.[0]?.id;
+        const taskNumber = prov.task_number || prov.tasks?.[0]?.task_number;
+
+        if (assignedTeamName && assignedTeamName !== 'Belum Ditugaskan') {
+          return (
+            <div className="space-y-0.5">
+              <span className="inline-flex items-center gap-1 font-bold text-xs text-foreground bg-accent/60 px-2 py-0.5 rounded border border-border">
+                <Users className="w-3 h-3 text-primary shrink-0" />
+                <span>{assignedTeamName}</span>
+              </span>
+              {taskNumber && taskId && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/work-orders/${taskId}`)}
+                  className="text-[11px] font-mono text-muted-foreground hover:text-primary block underline text-left"
+                  title="Buka Work Order"
+                >
+                  {taskNumber}
+                </button>
+              )}
+            </div>
+          );
+        }
+
+        return (
+          <div className="space-y-0.5">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-800 text-white dark:bg-slate-700 dark:text-slate-100 border border-slate-700">
+              Belum Ditugaskan
+            </span>
+            {taskNumber && taskId && (
+              <button
+                type="button"
+                onClick={() => navigate(`/work-orders/${taskId}`)}
+                className="text-[11px] font-mono text-muted-foreground hover:text-primary block underline text-left"
+                title="Buka Work Order"
+              >
+                {taskNumber}
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'status',
+      header: 'Status Provisi & Tugas',
+      render: (prov) => {
+        const st = String(prov.status || '').toLowerCase();
+        let variant: 'default' | 'success' | 'warning' | 'danger' | 'info' = 'default';
+        let label = prov.status || 'Draft';
+        if (st === 'success' || st === 'completed' || st === 'active') {
+          variant = 'success';
+          label = st === 'active' ? 'Layanan Aktif' : 'Berhasil';
+        } else if (st === 'processing' || st === 'in_progress') {
+          variant = 'info';
+          label = 'Diproses';
+        } else if (st === 'ready' || st === 'pending') {
+          variant = 'warning';
+          label = 'Menunggu';
+        } else if (st === 'failed') {
+          variant = 'danger';
+          label = 'Gagal';
+        }
+        return (
+          <div className="space-y-1">
+            <StatusBadge status={st} label={label} variant={variant} />
+            {prov.lifecycle_label && (
+              <span className="block text-[10px] font-semibold text-muted-foreground">
+                {prov.lifecycle_label}
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'bfass_status',
+      header: 'Status BFASS',
+      render: (prov) => {
+        const bfassSt = String(prov.bfass_status || '').toLowerCase();
+        if (bfassSt === 'success' || bfassSt === 'synced' || bfassSt === 'active') {
+          return (
+            <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 text-xs">
+              BFASS Tersinkron
+            </Badge>
+          );
+        }
+        if (bfassSt === 'pending' || bfassSt === 'ready') {
+          return (
+            <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 text-xs">
+              BFASS Menunggu
+            </Badge>
+          );
+        }
+        if (bfassSt === 'failed' || bfassSt === 'error') {
+          return (
+            <div className="space-y-0.5">
+              <Badge variant="outline" className="bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20 text-xs font-bold">
+                BFASS Gagal
+              </Badge>
+              {prov.retry_count > 0 && (
+                <span className="text-[10px] text-red-500 block font-medium">
+                  Coba Ulang: {prov.retry_count}
+                </span>
+              )}
+            </div>
+          );
+        }
+        return (
+          <Badge variant="outline" className="text-muted-foreground border-border text-xs">
+            {prov.bfass_status || 'Belum Terhubung'}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: 'created_at',
+      header: 'Tanggal Dibuat',
+      sortable: true,
+      render: (prov) => (
+        <span className="text-xs text-muted-foreground">
+          {formatDate(prov.created_at || new Date().toISOString())}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Aksi',
+      align: 'right',
+      className: 'whitespace-nowrap min-w-[170px]',
+      render: (prov) => {
+        const primaryTask = prov.tasks?.[0];
+        const assignedTeamName = prov.assigned_team || primaryTask?.assigned_team;
+        const isAssigned = assignedTeamName && assignedTeamName !== 'Belum Ditugaskan';
+        const taskStatus = String(primaryTask?.status || '').toLowerCase();
+        const canModifyTaskAssignment =
+          !primaryTask ||
+          (['pending', 'unassigned', 'assigned'].includes(taskStatus) &&
+            !primaryTask.departed_at &&
+            !primaryTask.arrived_at &&
+            !primaryTask.started_at);
+
+        return (
+          <div className="flex items-center justify-end gap-2">
+            {primaryTask?.id && ['qa_review', 'admin_approval'].includes(String(prov.lifecycle_stage || '')) && (
+              <Button
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setReviewModalTaskId(primaryTask.id);
+                }}
+                className="h-8 text-xs font-bold px-2.5 bg-primary hover:bg-primary/90 text-primary-foreground flex items-center gap-1"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Tinjau / Approval</span>
+              </Button>
+            )}
+            {canAssign && canModifyTaskAssignment && (
+              <Button
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenQuickAssign(prov);
+                }}
+                className={`h-8 text-xs font-bold px-3 transition-colors ${
+                  !isAssigned
+                    ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                    : 'border border-border bg-card hover:bg-accent text-foreground'
+                }`}
+              >
+                {isAssigned ? 'Ganti Tim' : 'Tugaskan'}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/psb/${prov.id}`);
+              }}
+              className="h-8 text-xs font-semibold px-2.5 border-border bg-card hover:bg-accent text-foreground flex items-center gap-1.5"
+            >
+              <Eye className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>Detail</span>
+            </Button>
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-10">
-      {/* Header Banner */}
-      {!isEmbedded ? (
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900/90 p-6 rounded-xl border border-gray-200 dark:border-slate-800 shadow-sm">
-          <div className="space-y-1">
-            <div className="flex items-center space-x-2">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Manajemen Provisioning</h1>
-              <Badge className="bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800">
-                <Server className="w-3 h-3 mr-1 text-blue-600 dark:text-blue-400" />
-                BFASS & NAS Node
-              </Badge>
-            </div>
-            <p className="text-sm text-gray-500 dark:text-slate-400">
-              Kelola akun sinkronisasi kredensial BFASS dan server konfigurasi jaringan pelanggan.
-            </p>
-          </div>
-
-          {/* Create New Action Button */}
-          <Button
-            onClick={() => navigate('/psb/create')}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2.5 rounded-lg shadow-sm transition-all shrink-0"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Provisi Pengajuan Baru
-          </Button>
-        </div>
-      ) : (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
-          <div>
-            <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-              Daftar Provisi Jaringan & BFASS
-              <Badge className="bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[10px]">
-                <Server className="w-3 h-3 mr-1 text-blue-600 dark:text-blue-400" />
-                BFASS & NAS
-              </Badge>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Pantau status profil bandwidth dan sinkronisasi server jaringan pelanggan terprovisi.
-            </p>
-          </div>
-
-          <Button
-            onClick={() => navigate('/psb/create')}
-            size="sm"
-            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs h-9 px-4 rounded-lg shadow-sm shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 mr-1.5" />
-            Provisi Pengajuan Baru
-          </Button>
-        </div>
+      {/* Page Header (hanya ditampilkan jika bukan embedded di dalam tab Hub) */}
+      {!isEmbedded && (
+        <PageHeader
+          title="Manajemen Pemasangan (PSB)"
+          description="Kelola akun sinkronisasi kredensial BFASS dan server konfigurasi jaringan pelanggan."
+          breadcrumbs={[
+            { label: 'Dasbor', onClick: () => navigate('/dashboard') },
+            { label: 'Operasional' },
+            { label: 'Pemasangan (PSB)' },
+          ]}
+          actions={
+            canCreate && (
+              <Button
+                onClick={() => navigate('/psb/create')}
+                className="font-medium px-4 h-9 shadow-sm"
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                Provisi Pengajuan Baru
+              </Button>
+            )
+          }
+        />
       )}
 
-      {/* Global Error Boundary */}
-      {isError && (
-        <Alert variant="destructive" className="rounded-xl">
-          <AlertCircle className="h-4 w-4" />
-          <AlertTitle>Gagal Memuat Data Provisioning</AlertTitle>
-          <AlertDescription className="flex items-center justify-between mt-2">
-            <p>{error instanceof Error ? error.message : 'Terjadi kesalahan saat memuat backend.'}</p>
-            <Button variant="outline" size="sm" onClick={() => refetch()}>
-              <RefreshCw className="w-4 h-4 mr-2" /> Coba Lagi
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
+      {/* KPI Stat Cards */}
+      <StatCards items={statItems} columns={4} isLoading={isLoading} />
 
-      {/* Stats Metric Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <Card className="shadow-sm border-gray-200 dark:border-slate-800 dark:bg-slate-900/80">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider">Total Provisi</p>
-              <p className="text-2xl font-black text-gray-900 dark:text-white mt-1">{totalCount}</p>
-            </div>
-            <div className="p-3 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-xl">
-              <Database className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm border-gray-200 dark:border-slate-800 dark:bg-slate-900/80">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider">Berhasil</p>
-              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{successCount}</p>
-            </div>
-            <div className="p-3 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-xl">
-              <CheckCircle className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm border-gray-200 dark:border-slate-800 dark:bg-slate-900/80">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider">Antrean Pending</p>
-              <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">{pendingCount}</p>
-            </div>
-            <div className="p-3 bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-xl">
-              <Clock className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm border-gray-200 dark:border-slate-800 dark:bg-slate-900/80">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wider">Gagal Sinkron</p>
-              <p className="text-2xl font-black text-red-600 dark:text-red-400 mt-1">{failedCount}</p>
-            </div>
-            <div className="p-3 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 rounded-xl">
-              <XCircle className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Main Content Card */}
-      <Card className="shadow-sm border-gray-200 dark:border-slate-800 dark:bg-slate-900/80 overflow-hidden">
-        {/* Unified Filter Toolbar */}
-        <CardHeader className="border-b border-gray-100 dark:border-slate-800 bg-gray-50/50 dark:bg-slate-950/60 p-5 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-lg font-bold text-gray-900 dark:text-white">Daftar Akun Provisioning</CardTitle>
-              <CardDescription className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
-                Kelola status kredensial NAS router dan sinkronisasi sistem BFASS.
-              </CardDescription>
-            </div>
-
-            {/* Refresh Button */}
+      {/* Filter Bar */}
+      <FilterBar
+        searchQuery={searchTerm}
+        onSearchChange={(val) => {
+          setSearchTerm(val);
+          setPage(1);
+        }}
+        searchPlaceholder="Cari no. provisi, sub ID, nama pelanggan, ODP..."
+        onReset={handleResetFilters}
+        actions={
+          <div className="flex items-center gap-2">
             <Button
               variant="outline"
               size="sm"
               onClick={() => refetch()}
               disabled={isRefetching}
-              className="text-xs h-9 dark:border-slate-700 dark:hover:bg-slate-800"
+              className="text-xs h-9 border-border bg-card text-foreground"
             >
               <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isRefetching ? 'animate-spin' : ''}`} />
-              Refresh Table
+              Muat Ulang
             </Button>
+            {isEmbedded && canCreate && (
+              <Button
+                onClick={() => navigate('/psb/create')}
+                size="sm"
+                className="text-xs h-9 px-3"
+              >
+                <Plus className="w-3.5 h-3.5 mr-1.5" />
+                Provisi Baru
+              </Button>
+            )}
           </div>
-
-          {/* Filter Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-1">
-            {/* Search Input */}
-            <div className="relative md:col-span-2">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500" />
-              <Input
-                type="text"
-                placeholder="Cari no. provisi, sub ID, nama pelanggan, ODP..."
-                value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  setPage(1);
-                }}
-                className="pl-9 text-xs h-9 bg-white dark:bg-slate-950 border-gray-200 dark:border-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
-              />
-            </div>
-
-            {/* Status Provisi Select */}
-            <Select
-              value={statusFilter}
-              onValueChange={(val) => {
-                setStatusFilter(val);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="text-xs h-9 bg-white dark:bg-slate-950 dark:border-slate-800 dark:text-slate-200">
-                <SelectValue placeholder="Status Provisi" />
-              </SelectTrigger>
-              <SelectContent className="dark:bg-slate-900 dark:border-slate-800">
-                <SelectItem value="all">Semua Status Provisi</SelectItem>
-                <SelectItem value="pending">Pending Queue</SelectItem>
-                <SelectItem value="processing">Processing</SelectItem>
-                <SelectItem value="success">Success</SelectItem>
-                <SelectItem value="failed">Failed</SelectItem>
-              </SelectContent>
-            </Select>
-
-            {/* Status BFASS Select */}
-            <Select
-              value={bfassStatusFilter}
-              onValueChange={(val) => {
-                setBfassStatusFilter(val);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="text-xs h-9 bg-white dark:bg-slate-950 dark:border-slate-800 dark:text-slate-200">
-                <SelectValue placeholder="Status BFASS" />
-              </SelectTrigger>
-              <SelectContent className="dark:bg-slate-900 dark:border-slate-800">
-                <SelectItem value="all">Semua Status BFASS</SelectItem>
-                <SelectItem value="active">BFASS Synced / Active</SelectItem>
-                <SelectItem value="pending">BFASS Pending</SelectItem>
-                <SelectItem value="failed">BFASS Error</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardHeader>
-
-        {/* Table Body */}
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="p-12 text-center text-gray-500 space-y-3">
-              <Skeleton className="h-10 w-full dark:bg-slate-800" />
-              <Skeleton className="h-10 w-full dark:bg-slate-800" />
-              <Skeleton className="h-10 w-full dark:bg-slate-800" />
-            </div>
-          ) : provisioningsList.length === 0 ? (
-            <div className="p-12 text-center text-gray-500">
-              <Database className="w-10 h-10 mx-auto text-gray-300 dark:text-slate-700 mb-2" />
-              <p className="text-base font-bold text-gray-700 dark:text-slate-300">Belum ada data provisi</p>
-              <p className="text-xs text-gray-500 dark:text-slate-500 mt-1">
-                Klik 'Provisi Pengajuan Baru' untuk menghubungkan pengajuan ke router BFASS.
-              </p>
-            </div>
-          ) : (
-            <div className="w-full overflow-hidden">
-              <Table className="w-full table-fixed text-[11px]">
-                <TableHeader className="bg-slate-100/80 dark:bg-slate-950/90 border-b border-slate-200 dark:border-slate-800">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="px-2 py-2.5 text-[10px] font-bold text-slate-700 dark:text-slate-400 uppercase tracking-wider w-[22%]">
-                      NO. PROVISI & SUB ID
-                    </TableHead>
-                    <TableHead className="px-2 py-2.5 text-[10px] font-bold text-slate-700 dark:text-slate-400 uppercase tracking-wider w-[22%]">
-                      NAMA PELANGGAN
-                    </TableHead>
-                    <TableHead className="px-1.5 py-2.5 text-[10px] font-bold text-slate-700 dark:text-slate-400 uppercase tracking-wider w-[12%]">
-                      ODP
-                    </TableHead>
-                    <TableHead className="px-1.5 py-2.5 text-[10px] font-bold text-slate-700 dark:text-slate-400 uppercase tracking-wider w-[13%]">
-                      PROVISI STATUS
-                    </TableHead>
-                    <TableHead className="px-1.5 py-2.5 text-[10px] font-bold text-slate-700 dark:text-slate-400 uppercase tracking-wider w-[13%]">
-                      BFASS STATUS
-                    </TableHead>
-                    <TableHead className="px-2 py-2.5 text-[10px] font-bold text-slate-700 dark:text-slate-400 uppercase tracking-wider w-[12%]">
-                      TANGGAL DIBUAT
-                    </TableHead>
-                    <TableHead className="px-2 py-2.5 text-[10px] font-bold text-slate-700 dark:text-slate-400 uppercase tracking-wider text-right w-[6%]">
-                      AKSI
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {provisioningsList.map((prov: any) => {
-                    const displayOdp = prov.odp || prov.bfass_response?.manual_provisioning?.odp || '-';
-                    const customerName =
-                      prov.submission?.customer_name ||
-                      prov.customer_name ||
-                      prov.submission?.name ||
-                      prov.submission?.customer?.name ||
-                      prov.user?.name ||
-                      '-';
-                    const customerPhone =
-                      prov.submission?.phone ||
-                      prov.phone ||
-                      prov.submission?.customer?.phone ||
-                      '';
-
-                    return (
-                      <TableRow
-                        key={prov.id}
-                        className="hover:bg-blue-50/40 dark:hover:bg-slate-800/60 transition-colors duration-150"
-                      >
-                        {/* No. Provisi */}
-                        <TableCell className="px-2 py-2.5 align-middle">
-                          <div className="space-y-0.5 truncate">
-                            <span className="font-mono text-[11px] font-bold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-1.5 py-0.5 rounded border border-blue-200 dark:border-blue-800/70 inline-block truncate max-w-full">
-                              {prov.provisioning_number || `PRV-${prov.id}`}
-                            </span>
-                            <span className="text-[10px] text-gray-400 dark:text-slate-500 font-mono block truncate">
-                              Sub ID: #{prov.submission_id || '-'}
-                            </span>
-                          </div>
-                        </TableCell>
-
-                        {/* Nama Pelanggan */}
-                        <TableCell className="px-2 py-2.5 align-middle">
-                          <div className="space-y-0.5 truncate">
-                            <span className="font-semibold text-[11px] text-gray-900 dark:text-slate-200 block truncate" title={customerName}>
-                              {customerName}
-                            </span>
-                            {customerPhone && (
-                              <span className="text-[10px] text-gray-500 dark:text-slate-400 font-mono block truncate">
-                                {customerPhone}
-                              </span>
-                            )}
-                          </div>
-                        </TableCell>
-
-                        {/* ODP */}
-                        <TableCell className="px-1.5 py-2.5 align-middle font-mono text-[11px] text-gray-800 dark:text-slate-300 truncate">
-                          {displayOdp}
-                        </TableCell>
-
-                        {/* Status Provisi */}
-                        <TableCell className="px-1.5 py-2.5 align-middle">
-                          {getStatusBadge(prov.status)}
-                        </TableCell>
-
-                        {/* Status BFASS */}
-                        <TableCell className="px-1.5 py-2.5 align-middle">
-                          <div className="space-y-0.5">
-                            {getBfassBadge(prov.bfass_status)}
-                            {prov.bfass_status === 'failed' && (
-                              <span className="text-[9px] text-red-500 dark:text-red-400 block font-medium">
-                                Retry: {prov.retry_count || 0}
-                              </span>
-                            )}
-                          </div>
-                        </TableCell>
-
-                        {/* Tanggal Dibuat */}
-                        <TableCell className="px-2 py-2.5 align-middle text-[10px] text-gray-600 dark:text-slate-400 font-medium">
-                          {formatDate(prov.created_at || new Date().toISOString())}
-                        </TableCell>
-
-                        {/* Aksi Button */}
-                        <TableCell className="px-2 py-2.5 align-middle text-right">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => navigate(`/psb/${prov.id}`)}
-                            className="h-7 w-7 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-700"
-                            title="Detail Provisioning"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Pagination Footer */}
-      {metaData.last_page > 1 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between bg-white dark:bg-slate-900/90 border border-gray-200 dark:border-slate-800 rounded-xl p-4 gap-4 shadow-sm text-gray-500 dark:text-slate-400">
-          <div className="text-xs text-gray-500 dark:text-slate-400">
-            Menampilkan <span className="font-semibold text-gray-900 dark:text-slate-200">{provisioningsList.length}</span> dari{' '}
-            <span className="font-semibold text-gray-900 dark:text-slate-200">{metaData.total}</span> data provisi
-          </div>
-          <div className="flex items-center space-x-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(Math.max(1, page - 1))}
-              disabled={page === 1}
-              className="h-8 text-xs dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-              <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-              Sebelumnya
-            </Button>
-            <span className="text-xs font-semibold text-gray-700 dark:text-slate-300 px-2">
-              {page} / {metaData.last_page}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(Math.min(metaData.last_page, page + 1))}
-              disabled={page === metaData.last_page}
-              className="h-8 text-xs dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-              Selanjutnya
-              <ChevronRight className="w-3.5 h-3.5 ml-1" />
-            </Button>
-          </div>
+        }
+      >
+        {/* Status Provisi Select */}
+        <div className="w-44">
+          <Select
+            value={statusFilter}
+            onValueChange={(val) => {
+              setStatusFilter(val);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="text-xs h-9 bg-background border-border text-foreground">
+              <SelectValue placeholder="Status Provisi" />
+            </SelectTrigger>
+            <SelectContent className="bg-popover border-border text-popover-foreground">
+              <SelectItem value="all">Semua Status Provisi</SelectItem>
+              <SelectItem value="pending">Menunggu</SelectItem>
+              <SelectItem value="processing">Diproses</SelectItem>
+              <SelectItem value="success">Berhasil</SelectItem>
+              <SelectItem value="failed">Gagal</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
+
+        {/* Status BFASS Select */}
+        <div className="w-44">
+          <Select
+            value={bfassStatusFilter}
+            onValueChange={(val) => {
+              setBfassStatusFilter(val);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="text-xs h-9 bg-background border-border text-foreground">
+              <SelectValue placeholder="Status BFASS" />
+            </SelectTrigger>
+            <SelectContent className="bg-popover border-border text-popover-foreground">
+              <SelectItem value="all">Semua Status BFASS</SelectItem>
+              <SelectItem value="active">BFASS Tersinkron</SelectItem>
+              <SelectItem value="pending">BFASS Menunggu</SelectItem>
+              <SelectItem value="failed">BFASS Gagal</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </FilterBar>
+
+      {/* Data Table */}
+      <DataTable
+        data={provisioningsList}
+        columns={columns}
+        keyExtractor={(row) => row.id}
+        isLoading={isLoading}
+        error={error instanceof Error ? error.message : null}
+        onReload={refetch}
+        pagination={{
+          currentPage: metaData.current_page || page,
+          totalPages: metaData.last_page || 1,
+          totalItems: metaData.total || 0,
+          perPage: 10,
+          onPageChange: (newPage) => setPage(newPage),
+        }}
+        sortColumn="provisioning_number"
+        sortDirection={sortOrder}
+        onSort={(col) => {
+          setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+        }}
+        emptyTitle="Belum Ada Data Provisi"
+        emptyDescription="Klik 'Provisi Pengajuan Baru' untuk menghubungkan pengajuan ke router BFASS."
+      />
+
+      {/* Modal Quick Assign (Tugaskan Tim Teknisi) */}
+      <Dialog open={quickAssignOpen} onOpenChange={setQuickAssignOpen}>
+        <DialogContent className="sm:max-w-md rounded-2xl border-border bg-card text-card-foreground shadow-2xl">
+          <form onSubmit={handleQuickAssignSubmit}>
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold flex items-center gap-2">
+                <Users className="w-5 h-5 text-primary" />
+                <span>Tugaskan Tim Teknisi PSB</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Tentukan tim teknisi lapangan untuk nomor provisi{' '}
+                <strong className="text-foreground font-mono">{targetProv?.provisioning_number}</strong>.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-semibold text-foreground">Metode Penugasan</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAssignMode('auto')}
+                    className={`p-2.5 rounded-xl border text-left transition-all ${
+                      assignMode === 'auto'
+                        ? 'border-primary bg-primary/10 text-primary font-bold'
+                        : 'border-border bg-card hover:bg-accent text-foreground'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4" />
+                      <span>Round Robin</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                      Otomatis gilir ke tim yang siap & hadir.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAssignMode('manual')}
+                    className={`p-2.5 rounded-xl border text-left transition-all ${
+                      assignMode === 'manual'
+                        ? 'border-primary bg-primary/10 text-primary font-bold'
+                        : 'border-border bg-card hover:bg-accent text-foreground'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Users className="w-4 h-4" />
+                      <span>Pilih Manual</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                      Tentukan tim teknisi secara spesifik.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {assignMode === 'manual' && (
+                <div className="space-y-1.5">
+                  <label className="font-semibold text-foreground">Pilih Tim Teknisi *</label>
+                  <Select
+                    value={selectedAssignTeamId}
+                    onValueChange={setSelectedAssignTeamId}
+                  >
+                    <SelectTrigger className="h-9 text-xs border-border bg-background">
+                      <SelectValue placeholder="Pilih Tim Teknisi..." />
+                    </SelectTrigger>
+                    <SelectContent className="bg-popover border-border text-popover-foreground">
+                      {teams.map((t: any) => (
+                        <SelectItem key={t.id} value={String(t.id)}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="font-semibold text-foreground">Catatan Tambahan (Opsional)</label>
+                <textarea
+                  value={assignNotes}
+                  onChange={(e) => setAssignNotes(e.target.value)}
+                  placeholder="Instruksi khusus untuk teknisi di lokasi..."
+                  rows={3}
+                  className="w-full text-xs p-2.5 rounded-xl border border-border bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setQuickAssignOpen(false)}
+                className="text-xs"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={quickAssignMutation.isPending}
+                className="text-xs font-semibold"
+              >
+                {quickAssignMutation.isPending ? 'Menyimpan...' : 'Simpan Penugasan'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Tinjauan QA / Approval BAST PSB */}
+      {reviewModalTaskId !== null && (
+        <UnifiedTicketDetailModal
+          open={reviewModalTaskId !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setReviewModalTaskId(null);
+              refetch();
+              queryClient.invalidateQueries({ queryKey: ['provisioningStats'] });
+            }
+          }}
+          ticketType="psb"
+          ticketId={reviewModalTaskId}
+        />
       )}
     </div>
   );
 };
+
+export default ProvisioningManagement;

@@ -23,9 +23,10 @@ class PromoCodeController extends Controller
 
         if ($request->has('search') && ! empty($request->search)) {
             $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('code', 'like', "%{$search}%")
-                    ->orWhere('name', 'like', "%{$search}%");
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $likeOp) {
+                $q->where('code', $likeOp, "%{$search}%")
+                    ->orWhere('name', $likeOp, "%{$search}%");
             });
         }
 

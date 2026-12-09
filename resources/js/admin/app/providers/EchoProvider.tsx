@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef, ReactNode } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -31,6 +31,7 @@ export const EchoProvider: React.FC<EchoProviderProps> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
   const [echoInstance, setEchoInstance] = useState<Echo<any> | null>(null);
+  const hasLoggedEchoStatus = useRef(false);
 
   useEffect(() => {
     let echo: Echo<any> | null = null;
@@ -45,7 +46,10 @@ export const EchoProvider: React.FC<EchoProviderProps> = ({ children }) => {
       const isReverb = broadcastDriver === 'reverb' && !!reverbKey;
 
       if (!isPusher && !isReverb) {
-        console.warn('Realtime broadcasting is disabled: Neither Pusher nor Reverb credentials configured.');
+        if (!hasLoggedEchoStatus.current) {
+          hasLoggedEchoStatus.current = true;
+          console.info('Realtime broadcasting is disabled: Neither Pusher nor Reverb credentials configured.');
+        }
       } else {
         try {
           const authorizer = (channel: any) => ({

@@ -93,9 +93,9 @@ export async function captureAndCompressFromVideo(
     ctx.fillText(textLine1, 12, height - bannerHeight / 2);
   }
 
-  // 3. Kompresi kualitas adaptif (Target: <= 400 KB untuk selfie/lapangan, <= 600 KB untuk KTP/KK)
-  const targetMaxBytes = isDocument ? 600 * 1024 : 400 * 1024;
-  let quality = 0.82;
+  // 3. Kompresi kualitas adaptif (Target: <= 200 KB per PRD v1.4, <= 600 KB untuk KTP/KK)
+  const targetMaxBytes = isDocument ? 600 * 1024 : 200 * 1024;
+  let quality = 0.8;
   let blob: Blob | null = null;
 
   for (let i = 0; i < 5; i++) {
@@ -134,7 +134,7 @@ export async function captureAndCompressFromVideo(
 }
 
 /**
- * Kompresi berkas gambar dari input file (1600 px, <= 600 KB untuk KTP/KK).
+ * Kompresi berkas gambar sisi klien (Full HD hingga 1920px, kualitas tinggi, maks 2MB, anti-thumbnail).
  */
 export async function compressImageFile(
   file: File | Blob,
@@ -149,7 +149,8 @@ export async function compressImageFile(
         let width = img.width;
         let height = img.height;
 
-        const maxDim = isDocument ? 1600 : 1280;
+        // Pertahankan resolusi tinggi (maks 1920px, bukan thumbnail rendah)
+        const maxDim = 1920;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
             height = Math.round((height * maxDim) / width);
@@ -190,19 +191,20 @@ export async function compressImageFile(
           ctx.fillText(textLine, 12, height - bannerHeight / 2);
         }
 
-        const targetMaxBytes = isDocument ? 600 * 1024 : 400 * 1024;
-        let quality = 0.85;
+        // Target kompresi sisi klien: maks 2MB (2048 KB) dengan menjaga kualitas teks/dokumen
+        const targetMaxBytes = 2 * 1024 * 1024;
+        let quality = 0.88;
         let blob: Blob | null = null;
 
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 6; i++) {
           blob = await new Promise<Blob | null>((res) =>
             canvas.toBlob((b) => res(b), 'image/jpeg', quality)
           );
           if (!blob) break;
-          if (blob.size <= targetMaxBytes || quality <= 0.4) {
+          if (blob.size <= targetMaxBytes || quality <= 0.45) {
             break;
           }
-          quality -= 0.12;
+          quality -= 0.08;
         }
 
         if (!blob) {

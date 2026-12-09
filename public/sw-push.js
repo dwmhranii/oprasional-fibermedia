@@ -9,17 +9,17 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const title = data.title || 'Tugas Baru Diberikan!';
+  const title = data.title || 'Notifikasi Fibermedia Field';
   const options = {
-    body: data.body || 'Ada tugas baru yang ditugaskan ke Anda.',
+    body: data.body || 'Ada pembaruan aktivitas operasional di aplikasi.',
     icon: data.icon || '/logo-fibermedia.png',
     badge: data.badge || '/logo-fibermedia.png',
     vibrate: [200, 100, 200, 100, 200],
-    tag: data.tag || 'fibermedia-task-notification',
+    tag: data.tag || 'fibermedia-field-notification',
     renotify: true,
-    data: data.data || { url: '/' },
+    data: data.data || { url: '/pwa' },
     actions: [
-      { action: 'open', title: 'Buka Tugas' }
+      { action: 'open', title: 'Buka Aplikasi' }
     ]
   };
 
@@ -29,19 +29,16 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const targetUrl = event.notification.data?.url || '/';
+  const targetUrl = event.notification.data?.url || '/pwa';
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // Focus existing tab if open
       for (const client of clientList) {
-        if ('focus' in client) {
-          if (client.url.includes(targetUrl) || targetUrl === '/') {
-            return client.focus();
-          }
+        if ('focus' in client && client.url.includes('/pwa')) {
+          client.postMessage({ type: 'PWA_NOTIFICATION_NAVIGATE', url: targetUrl });
+          return client.focus();
         }
       }
-      // Or open a new window/tab
       if (clients.openWindow) {
         return clients.openWindow(targetUrl);
       }

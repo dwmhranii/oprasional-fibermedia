@@ -45,6 +45,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'complaints.view_assigned',
             'complaints.assign',
             'complaints.review',
+            'tickets.review',
 
             // PSB & Work Orders
             'psb.view',
@@ -158,6 +159,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'complaints.view_own',
             'complaints.assign',
             'complaints.review',
+            'tickets.review',
             'psb.view',
             'workorders.view',
             'attendance.self',
@@ -191,6 +193,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'complaints.view',
             'complaints.assign',
             'complaints.review',
+            'tickets.review',
             'workorders.view',
             'network.view',
             'network.manage',
@@ -223,7 +226,10 @@ class RolesAndPermissionsSeeder extends Seeder
             'submissions.create',
             'submissions.view_own',
             'submissions.update_own',
+            'customers.view',
+            'view_customers',
             'catalog.view',
+            'network.view',
             'kpi.view_own',
             // legacy
             'create_submissions',
@@ -241,7 +247,11 @@ class RolesAndPermissionsSeeder extends Seeder
             'complaints.view_assigned',
             'tasks.view_assigned',
             'tasks.update_status',
+            'customers.view',
+            'view_customers',
+            'network.view',
             'network.propose',
+            'catalog.view',
             'kpi.view_own',
             // legacy
             'view_assigned_tasks',
@@ -259,6 +269,30 @@ class RolesAndPermissionsSeeder extends Seeder
             'view_customers',
             'kpi.view_own',
         ]);
+
+        // 7. QA / PIC (Penjaminan Mutu & Verifikasi Pekerjaan Lapangan)
+        $qaPermissions = [
+            'dashboard.view',
+            'complaints.view',
+            'complaints.review',
+            'workorders.view',
+            'psb.view',
+            'attendance.self',
+            'attendance.view',
+            'pwa.access',
+            'kpi.view_own',
+            // legacy
+            'view_dashboard',
+            'view_work_orders',
+            'tickets.review',
+            'manage_complaints',
+        ];
+
+        $roleQa = Role::firstOrCreate(['name' => 'QA', 'guard_name' => 'web']);
+        $roleQa->syncPermissions($qaPermissions);
+
+        $roleQaPic = Role::firstOrCreate(['name' => 'QA/PIC', 'guard_name' => 'web']);
+        $roleQaPic->syncPermissions($qaPermissions);
 
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
     }

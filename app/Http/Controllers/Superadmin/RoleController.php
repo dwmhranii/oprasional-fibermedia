@@ -30,6 +30,8 @@ class RoleController extends Controller
         'Teknisi',
         'Sales',
         'Collector',
+        'QA',
+        'QA/PIC',
     ];
 
     public function __construct(PermissionRegistry $registry, MenuService $menuService)
@@ -440,6 +442,7 @@ class RoleController extends Controller
             'teknisi' => 'Petugas instalasi dan perbaikan di lapangan melalui aplikasi PWA (tiket tim, bukti foto, usul ODP).',
             'sales' => 'Pemasar lapangan melalui aplikasi PWA (registrasi calon pelanggan baru, monitoring pengajuan sendiri).',
             'collector' => 'Petugas monitoring tagihan pelanggan dan koordinasi penagihan lapangan melalui aplikasi PWA.',
+            'qa', 'qa/pic' => 'Penjaminan mutu operasional, memvalidasi pekerjaan dan bukti foto teknisi sebelum tiket diselesaikan admin.',
             default => 'Peran sistem bawaan.',
         };
     }

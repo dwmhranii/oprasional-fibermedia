@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -47,14 +47,27 @@ import { formatDate } from '../../lib/formatters';
 
 interface ValidationQueueProps {
   isEmbedded?: boolean;
+  initialStatusFilter?: string;
+  onOpenWalkInModal?: () => void;
 }
 
-export const ValidationQueue: React.FC<ValidationQueueProps> = ({ isEmbedded = false }) => {
+export const ValidationQueue: React.FC<ValidationQueueProps> = ({
+  isEmbedded = false,
+  initialStatusFilter = 'all',
+  onOpenWalkInModal,
+}) => {
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 500);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(initialStatusFilter);
+
+  useEffect(() => {
+    if (initialStatusFilter) {
+      setStatusFilter(initialStatusFilter);
+      setPage(1);
+    }
+  }, [initialStatusFilter]);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [sortBy, setSortBy] = useState('created_at');

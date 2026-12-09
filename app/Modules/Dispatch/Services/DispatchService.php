@@ -42,8 +42,10 @@ class DispatchService
             // 2. Ambil konfigurasi dispatch
             $timeoutMinutes = (int) $this->getSetting($queueType, 'accept_timeout_menit', 15);
             $minMembersPresent = (int) $this->getSetting(null, 'min_members_present', 1);
-            $maxOpenTicketsSetting = $this->getSetting($queueType, 'max_open_tickets_per_team', null);
-            $maxOpenTickets = $maxOpenTicketsSetting !== null ? (int) $maxOpenTicketsSetting : 1;
+            // PRD: satu tiket aktif per tim sebagai default operasional. Nilai dapat
+            // dinaikkan eksplisit melalui dispatch_settings bila konfigurasi bisnis berubah.
+            $maxOpenTicketsSetting = $this->getSetting($queueType, 'max_open_tickets_per_team', 1);
+            $maxOpenTickets = ($maxOpenTicketsSetting !== null && $maxOpenTicketsSetting !== '') ? (int) $maxOpenTicketsSetting : 1;
 
             // 3. Ambil tim aktif berurutan menurut order_index
             $teams = Team::where('is_active', true)
@@ -61,20 +63,25 @@ class DispatchService
                 ];
             }
 
-            // Hitung kehadiran teknisi hari ini per tim (Aturan 2)
+            // Hitung kehadiran teknisi hari ini per tim (Aturan 2: wajib hadir hari ini)
             $readyTeamMap = [];
+            $readiness = app(\App\Services\TeamReadinessService::class);
             foreach ($teams as $team) {
-                $activeUserIds = $team->activeUsers->pluck('id')->toArray();
+                $activeUserIds = $readiness->getEffectiveMemberUserIds($team);
                 if (empty($activeUserIds)) {
                     continue;
                 }
 
-                $presentCount = DailyAttendance::whereIn('user_id', $activeUserIds)
+                $presentUserIds = DailyAttendance::whereIn('user_id', $activeUserIds)
                     ->whereDate('work_date', $today)
                     ->where('status', 'hadir')
                     ->whereNotNull('check_in_at')
                     ->whereNull('check_out_at')
-                    ->count();
+                    ->pluck('user_id')
+                    ->toArray();
+
+                $presentCount = count($presentUserIds);
+                $requiredMin = max(1, $minMembersPresent);
 
                 // Cek batas tiket terbuka bila diatur
                 $openTicketsCount = 0;
@@ -86,11 +93,14 @@ class DispatchService
                     $openTicketsCount = $openTasks + $openComplaints;
                 }
 
-                $isReady = ($presentCount >= $minMembersPresent) &&
+                $isReady = ($presentCount >= $requiredMin) &&
                     ($maxOpenTickets === null || $openTicketsCount < $maxOpenTickets);
 
                 if ($isReady) {
-                    $readyTeamMap[$team->id] = $team;
+                    $readyTeamMap[$team->id] = [
+                        'team' => $team,
+                        'present_user_ids' => $presentUserIds,
+                    ];
                 }
             }
 
@@ -138,22 +148,33 @@ class DispatchService
                 ];
             }
 
-            // 5. Update penugasan tiket
-            $deadline = Carbon::now()->addMinutes($timeoutMinutes);
+            // 5. Update penugasan tiket - Tiket LANGSUNG DITERIMA (in_progress) oleh tim
+            $presentUserIds = $readyTeamMap[$selectedTeam->id]['present_user_ids'] ?? [];
+            $primaryTechId = ! empty($presentUserIds)
+                ? $presentUserIds[0]
+                : ($selectedTeam->activeUsers->first()?->id ?? User::first()?->id);
 
             $ticket->assigned_team_id = $selectedTeam->id;
-            $ticket->assigned_team = $selectedTeam->name;
+            if ($ticket instanceof Task) {
+                $ticket->assigned_team = $selectedTeam->name;
+            }
             $ticket->assigned_at = now();
-            $ticket->response_deadline_at = $deadline;
-            $ticket->status = 'assigned';
+            $ticket->response_deadline_at = null; // Tanpa batas waktu oper otomatis
+            $ticket->status = 'assigned'; // Menunggu diterima / berangkat oleh teknisi
             $ticket->unassigned_since = null;
             $ticket->accepted_at = null;
             $ticket->accepted_by_id = null;
 
             if ($ticket instanceof Task) {
-                $teamMembers = $selectedTeam->activeUsers;
-                if (! $ticket->teknisi_id && $teamMembers->isNotEmpty()) {
-                    $ticket->teknisi_id = $teamMembers->first()->id;
+                $ticket->departed_at = null;
+                $ticket->arrived_at = null;
+                $ticket->started_at = null;
+            }
+
+            if ($ticket instanceof Task) {
+                $teamMembers = User::whereIn('id', $readiness->getEffectiveMemberUserIds($selectedTeam))->get();
+                if (! $ticket->teknisi_id && $primaryTechId) {
+                    $ticket->teknisi_id = $primaryTechId;
                 }
                 $ticket->sla_target_minutes = $ticket->sla_target_minutes ?: 1440;
                 $ticket->save();
@@ -166,6 +187,7 @@ class DispatchService
                     ], [
                         'status' => TaskAssignmentStatus::ASSIGNED,
                         'assigned_at' => now(),
+                        'started_at' => null,
                     ]);
                 }
             } elseif ($ticket instanceof Complaint) {
@@ -176,14 +198,14 @@ class DispatchService
 
                 ComplaintAssignment::create([
                     'complaint_id' => $ticket->id,
-                    'technician_id' => $selectedTeam->activeUsers->first()?->id ?? User::first()?->id,
-                    'assigned_team' => $selectedTeam->name,
+                    'technician_id' => $primaryTechId,
                     'assigned_by_id' => $actorId,
                     'assigned_by_role' => auth()->user()?->can('dispatch.manage') ? 'admin' : 'system',
                     'is_manual_assignment' => false,
                     'status' => 'assigned',
                     'notes' => $options['reason'] ?? 'Penugasan otomatis round-robin',
                     'assigned_at' => now(),
+                    'started_at' => null,
                 ]);
             } else {
                 $ticket->save();
@@ -201,7 +223,7 @@ class DispatchService
                 'ticket_id' => $ticket->id,
                 'team_id' => $selectedTeam->id,
                 'action' => 'assigned',
-                'reason' => $options['reason'] ?? 'Giliran otomatis round-robin',
+                'reason' => $options['reason'] ?? 'Giliran otomatis round-robin (langsung diterima)',
                 'actor_id' => $options['actor_id'] ?? auth()->id(),
                 'attempt_no' => ($ticket->reassign_count ?? 0) + 1,
                 'created_at' => now(),
@@ -219,22 +241,21 @@ class DispatchService
                 'payload' => json_encode([
                     'team_id' => $selectedTeam->id,
                     'team_name' => $selectedTeam->name,
-                    'deadline' => $deadline->toIso8601String(),
                     'queue' => $queueType,
                 ]),
                 'occurred_at' => now(),
             ]);
 
             // 9. Realtime event (Reverb) & Web Push ke personil tim yang hadir
-            $this->broadcastAndNotify($selectedTeam, $ticket, $queueType, $deadline);
+            $this->broadcastAndNotify($selectedTeam, $ticket, $queueType, null);
 
-            Log::info("Ticket dispatched: {$queueType} #{$ticket->id} -> Team {$selectedTeam->name}");
+            Log::info("Ticket dispatched: {$queueType} #{$ticket->id} -> Team {$selectedTeam->name} (assigned)");
 
             return [
                 'assigned' => true,
                 'status' => 'assigned',
                 'team' => $selectedTeam,
-                'deadline' => $deadline,
+                'deadline' => null,
             ];
         });
     }
@@ -245,17 +266,25 @@ class DispatchService
     public function assignManual($ticket, string $queueType, Team $team, string $reason, ?int $actorId = null): array
     {
         return DB::transaction(function () use ($ticket, $queueType, $team, $reason, $actorId) {
-            $timeoutMinutes = (int) $this->getSetting($queueType, 'accept_timeout_menit', 15);
-            $deadline = Carbon::now()->addMinutes($timeoutMinutes);
+            $fromStatus = $ticket->getOriginal('status') ?? $ticket->status;
+            $primaryTechId = $team->activeUsers->first()?->id ?? User::first()?->id;
 
             $ticket->assigned_team_id = $team->id;
-            $ticket->assigned_team = $team->name;
+            if ($ticket instanceof Task) {
+                $ticket->assigned_team = $team->name;
+            }
             $ticket->assigned_at = now();
-            $ticket->response_deadline_at = $deadline;
-            $ticket->status = 'assigned';
+            $ticket->response_deadline_at = null; // Tanpa batas waktu oper otomatis
+            $ticket->status = 'assigned'; // Menunggu diterima / berangkat oleh teknisi
             $ticket->unassigned_since = null;
             $ticket->accepted_at = null;
             $ticket->accepted_by_id = null;
+
+            if ($ticket instanceof Task) {
+                $ticket->departed_at = null;
+                $ticket->arrived_at = null;
+                $ticket->started_at = null;
+            }
 
             if ($ticket instanceof Task) {
                 $teamMembers = $team->activeUsers;
@@ -272,6 +301,7 @@ class DispatchService
                     ], [
                         'status' => TaskAssignmentStatus::ASSIGNED,
                         'assigned_at' => now(),
+                        'started_at' => null,
                     ]);
                 }
             } elseif ($ticket instanceof Complaint) {
@@ -280,14 +310,14 @@ class DispatchService
 
                 ComplaintAssignment::create([
                     'complaint_id' => $ticket->id,
-                    'technician_id' => $team->activeUsers->first()?->id,
-                    'assigned_team' => $team->name,
-                    'assigned_by_id' => $actorId,
+                    'technician_id' => $primaryTechId,
+                    'assigned_by_id' => $actorId ?? auth()->id(),
                     'assigned_by_role' => 'admin',
                     'is_manual_assignment' => true,
                     'status' => 'assigned',
                     'notes' => $reason,
                     'assigned_at' => now(),
+                    'started_at' => null,
                 ]);
             } else {
                 $ticket->save();
@@ -320,13 +350,13 @@ class DispatchService
                 actorId: $actorId ?? auth()->id()
             );
 
-            $this->broadcastAndNotify($team, $ticket, $queueType, $deadline);
+            $this->broadcastAndNotify($team, $ticket, $queueType, null);
 
             return [
                 'assigned' => true,
                 'status' => 'assigned',
                 'team' => $team,
-                'deadline' => $deadline,
+                'deadline' => null,
             ];
         });
     }
@@ -595,7 +625,9 @@ class DispatchService
         $fromStatus = $ticket->status;
         $ticket->status = 'unassigned';
         $ticket->assigned_team_id = null;
-        $ticket->assigned_team = null;
+        if ($ticket instanceof Task) {
+            $ticket->assigned_team = null;
+        }
         $ticket->response_deadline_at = null;
         $ticket->unassigned_since = now();
         $ticket->save();
@@ -631,7 +663,9 @@ class DispatchService
         $fromStatus = $ticket->status;
         $ticket->status = 'escalated_to_admin';
         $ticket->assigned_team_id = null;
-        $ticket->assigned_team = null;
+        if ($ticket instanceof Task) {
+            $ticket->assigned_team = null;
+        }
         $ticket->response_deadline_at = null;
         $ticket->save();
 
@@ -666,36 +700,65 @@ class DispatchService
     /**
      * Broadcast realtime event via Reverb and send Web Push to present team members.
      */
-    protected function broadcastAndNotify(Team $team, $ticket, string $queueType, Carbon $deadline): void
+    protected function broadcastAndNotify(Team $team, $ticket, string $queueType, ?Carbon $deadline = null): void
     {
         // 1. Reverb realtime event
         try {
-            event(new TeamAssigned($team, $ticket, $queueType, $deadline->toIso8601String()));
+            event(new TeamAssigned($team, $ticket, $queueType, $deadline?->toIso8601String()));
         } catch (\Throwable $e) {
             Log::warning('Reverb broadcasting failed: '.$e->getMessage());
         }
 
-        // 2. Web Push ke personil yang hadir
+        // 2. Web Push ke personil yang hadir (atau seluruh personil aktif bila belum ada yang absen)
         try {
             $today = Carbon::today()->toDateString();
             $activeUserIds = $team->activeUsers->pluck('id')->toArray();
             $presentMembers = User::whereIn('id', $activeUserIds)
-                ->whereHas('dailyAttendances', function ($q) use ($today) {
+                ->whereHas('attendances', function ($q) use ($today) {
                     $q->whereDate('work_date', $today)
                         ->where('status', 'hadir')
                         ->whereNotNull('check_in_at')
                         ->whereNull('check_out_at');
                 })->get();
 
-            $webPush = app(WebPushService::class);
-            $ticketNumber = $ticket->task_number ?? $ticket->ticket_number ?? "#{$ticket->id}";
+            $targetMembers = $presentMembers->isNotEmpty() ? $presentMembers : $team->activeUsers;
 
-            foreach ($presentMembers as $member) {
+            $webPush = app(WebPushService::class);
+            $ticketNumber = $ticket instanceof Task
+                ? ($ticket->task_number ?? "PSB-{$ticket->id}")
+                : ($ticket->ticket_number ?? "CMP-{$ticket->id}");
+            $queueLabel = $queueType === 'complaint' ? 'Pengaduan' : 'Pemasangan (PSB)';
+            $notifTitle = "Tiket {$queueLabel} Baru Ditugaskan";
+            $notifBody = $deadline
+                ? "Tiket {$ticketNumber} ditugaskan ke {$team->name}. Harap konfirmasi penerimaan di aplikasi."
+                : "Tiket {$ticketNumber} ditugaskan langsung ke {$team->name}.";
+            $notifMeta = [
+                'ticket_id' => $ticket->id,
+                'ticket_type' => $queueType,
+                'ticket_number' => $ticketNumber,
+                'task_id' => $ticket instanceof Task ? $ticket->id : null,
+                'complaint_id' => $ticket instanceof Complaint ? $ticket->id : null,
+                'url' => '/pwa?tab=tugas',
+            ];
+
+            foreach ($targetMembers as $member) {
+                try {
+                    $member->notify(new \App\Notifications\FieldActivityNotification(
+                        'task_assigned',
+                        $notifTitle,
+                        $notifBody,
+                        '/pwa?tab=tugas',
+                        $notifMeta,
+                    ));
+                } catch (\Throwable $e) {
+                    Log::warning('Database notification failed in DispatchService: '.$e->getMessage());
+                }
+
                 $webPush->sendToUser(
                     $member,
-                    "Tiket Baru Ditugaskan ({$queueType})",
-                    "Tiket {$ticketNumber} telah ditugaskan ke {$team->name}. Harap konfirmasi penerimaan di aplikasi.",
-                    "/field/tickets/{$queueType}/{$ticket->id}"
+                    $notifTitle,
+                    $notifBody,
+                    $notifMeta,
                 );
             }
         } catch (\Throwable $e) {
@@ -739,5 +802,50 @@ class DispatchService
         }
 
         return $default;
+    }
+
+    /**
+     * Tentukan apakah penugasan tim masih boleh diubah/dibagikan (hanya saat belum ditugaskan
+     * atau baru ditugaskan dan teknisi belum OTW / belum mulai bekerja).
+     */
+    public function canModifyAssignment($ticket): bool
+    {
+        $statusVal = strtolower((string) ($ticket->status instanceof \BackedEnum ? $ticket->status->value : $ticket->status));
+
+        $allowedStatuses = ['open', 'unassigned', 'pending', 'queued', 'assigned', 'accepted'];
+        if (! in_array($statusVal, $allowedStatuses, true)) {
+            return false;
+        }
+
+        if ($ticket instanceof Task) {
+            if (
+                $ticket->departed_at ||
+                $ticket->arrived_at ||
+                $ticket->started_at ||
+                $ticket->phase_1_submitted_at ||
+                $ticket->completed_at
+            ) {
+                return false;
+            }
+        } elseif ($ticket instanceof Complaint) {
+            if (
+                $ticket->phase_1_completed_at ||
+                $ticket->phase_2_completed_at ||
+                $ticket->resolved_at ||
+                $ticket->closed_at
+            ) {
+                return false;
+            }
+
+            $hasProgress = $ticket->logs()
+                ->whereIn('action', ['on_the_way', 'arrived', 'started', 'phase_1_completed', 'resolved'])
+                ->when($ticket->assigned_at, fn ($q) => $q->where('created_at', '>=', $ticket->assigned_at))
+                ->exists();
+            if ($hasProgress) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

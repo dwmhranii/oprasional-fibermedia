@@ -50,7 +50,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     if (hasRole('sales')) return 'sales';
     if (hasRole('teknisi')) return 'teknisi';
     if (hasRole('collector') || hasRole('kolektor')) return 'collector';
-    if (hasRole('admin') || hasRole('cs')) return 'admin';
+    if (hasRole('admin') || hasRole('cs') || hasRole('qa') || hasRole('pic')) return 'admin';
 
     return 'admin';
   };

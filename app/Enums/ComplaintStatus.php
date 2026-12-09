@@ -23,6 +23,8 @@ enum ComplaintStatus: string
     {
         return [
             self::OPEN,
+            self::UNASSIGNED,
+            self::ESCALATED_TO_ADMIN,
             self::ASSIGNED,
             self::IN_PROGRESS,
             self::PHASE_1_COMPLETED,
@@ -48,10 +50,10 @@ enum ComplaintStatus: string
             self::ESCALATED_TO_ADMIN => 'Eskalasi ke Admin',
             self::ASSIGNED => 'Menunggu Diterima',
             self::IN_PROGRESS => 'Dikerjakan',
-            self::PHASE_1_COMPLETED => 'Perlu Ditinjau',
+            self::PHASE_1_COMPLETED => 'Menunggu Validasi QA/PIC',
             self::PENDING_CUSTOMER => 'Menunggu Pelanggan',
-            self::RESOLVED => 'Selesai',
-            self::CLOSED => 'Ditutup',
+            self::RESOLVED => 'Menunggu Approval Admin',
+            self::CLOSED => 'Selesai',
             self::CANCELLED => 'Dibatalkan',
             self::REOPENED => 'Dibuka Kembali',
         };

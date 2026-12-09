@@ -10,6 +10,9 @@ enum SubmissionStatus: string
     case APPROVED = 'approved';
     case REJECTED = 'rejected';
     case COMPLETED = 'completed';
+    case WAITING_PROVISIONING = 'menunggu_provisioning';
+    case REJECTED_REVISION = 'ditolak_revisi';
+    case REJECTED_NO_NETWORK = 'ditolak_tanpa_jaringan';
 
     public function label(): string
     {
@@ -20,6 +23,9 @@ enum SubmissionStatus: string
             self::APPROVED => 'Disetujui',
             self::REJECTED => 'Ditolak',
             self::COMPLETED => 'Selesai Dipasang',
+            self::WAITING_PROVISIONING => 'Menunggu Provisioning BRAS',
+            self::REJECTED_REVISION => 'Ditolak (Perlu Revisi)',
+            self::REJECTED_NO_NETWORK => 'Ditolak (Tanpa Jaringan)',
         };
     }
 

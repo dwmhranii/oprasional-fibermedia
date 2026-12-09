@@ -23,11 +23,13 @@ class OperationSeeder extends Seeder
 {
     public function run(): void
     {
-        // 0a. SLA Settings (PRD Final v1.2: Kritis 3 jam, Tinggi 6 jam, Sedang 24 jam)
+        // 0a. SLA Settings (PRD Final v1.2: Kritis 3 jam, Tinggi 6 jam, Sedang 24 jam, Rendah 48 jam, PSB 24 jam)
         $slaSettings = [
-            ['priority' => 'critical', 'resolution_hours' => 3, 'resolution_minutes' => 180],
-            ['priority' => 'high', 'resolution_hours' => 6, 'resolution_minutes' => 360],
-            ['priority' => 'medium', 'resolution_hours' => 24, 'resolution_minutes' => 1440],
+            ['priority' => 'critical', 'resolution_hours' => 3, 'resolution_minutes' => 180, 'description' => 'Target penyelesaian kendala darurat / putus total (LOS Merah).'],
+            ['priority' => 'high', 'resolution_hours' => 6, 'resolution_minutes' => 360, 'description' => 'Target penyelesaian kendala berat (Modem rusak / Redaman tinggi).'],
+            ['priority' => 'medium', 'resolution_hours' => 24, 'resolution_minutes' => 1440, 'description' => 'Target standar penanganan kendala koneksi & administrasi.'],
+            ['priority' => 'low', 'resolution_hours' => 48, 'resolution_minutes' => 2880, 'description' => 'Target penyelesaian kendala teknis ringan / non-kritis.'],
+            ['priority' => 'psb', 'resolution_hours' => 24, 'resolution_minutes' => 1440, 'description' => 'Target standar instalasi dan aktivasi Pasang Baru (PSB).'],
         ];
         foreach ($slaSettings as $sla) {
             SlaSetting::updateOrCreate(
@@ -35,6 +37,7 @@ class OperationSeeder extends Seeder
                 [
                     'resolution_hours' => $sla['resolution_hours'],
                     'resolution_minutes' => $sla['resolution_minutes'],
+                    'description' => $sla['description'] ?? null,
                     'is_active' => true,
                 ]
             );
@@ -62,11 +65,15 @@ class OperationSeeder extends Seeder
 
         // 0c. Jenis Gangguan (PRD Final v1.2)
         $complaintTypes = [
-            ['name' => 'LOS Merah / Kabel Fiber Putus', 'description' => 'Redaman putus total atau kabel drop core terputus', 'default_priority' => 'critical'],
+            ['name' => 'Internet Mati Total (LOS Merah / Kabel Putus)', 'description' => 'Redaman optik putus total atau kabel drop core terputus', 'default_priority' => 'critical'],
             ['name' => 'Modem / ONT Rusak atau Mati Total', 'description' => 'Perangkat ONU tidak hidup atau indikator power mati', 'default_priority' => 'high'],
             ['name' => 'Koneksi Lambat / Redaman Tinggi', 'description' => 'Kecepatan tidak sesuai paket atau sinyal optik di luar standar', 'default_priority' => 'medium'],
+            ['name' => 'Koneksi Putus-Putus (Intermittent)', 'description' => 'Koneksi sering putus dan tersambung kembali secara berkala', 'default_priority' => 'high'],
             ['name' => 'Wi-Fi Tidak Terdeteksi / Error Konfigurasi', 'description' => 'SSID hilang atau salah pengaturan sandi', 'default_priority' => 'medium'],
+            ['name' => 'Kendala Tagihan / Billing (Diselesaikan Admin)', 'description' => 'Kendala administrasi tagihan atau isolir diselesaikan langsung oleh Admin', 'default_priority' => 'medium'],
+            ['name' => 'Relokasi / Pemindahan Perangkat & Kabel', 'description' => 'Permintaan perpindahan titik penempatan router atau jalur kabel rumah', 'default_priority' => 'medium'],
             ['name' => 'Gangguan Administrasi / Penyesuaian Port', 'description' => 'Masalah autentikasi PPPoE atau migrasi port ODP', 'default_priority' => 'medium'],
+            ['name' => 'Kendala Teknis Lainnya', 'description' => 'Kendala operasional dan teknis non-kritis lainnya', 'default_priority' => 'low'],
         ];
         foreach ($complaintTypes as $ct) {
             ComplaintType::updateOrCreate(
@@ -90,34 +97,58 @@ class OperationSeeder extends Seeder
             ['name' => 'Hari Raya Natal', 'holiday_date' => '2026-12-25', 'description' => 'Hari Libur Nasional'],
         ];
         foreach ($holidays as $h) {
-            Holiday::updateOrCreate(
-                ['holiday_date' => $h['holiday_date']],
-                [
+            $existingHoliday = Holiday::whereDate('holiday_date', $h['holiday_date'])->first();
+            if ($existingHoliday) {
+                $existingHoliday->update([
                     'name' => $h['name'],
                     'description' => $h['description'],
-                ]
-            );
+                ]);
+            } else {
+                Holiday::create($h);
+            }
         }
 
         // 1. Kantor Pusat / Titik Absensi Harian (minimal 50m)
-        $office = OfficeLocation::firstOrCreate([
+        $office = OfficeLocation::updateOrCreate([
             'name' => 'Kantor Pusat Fibermedia Bululawang',
         ], [
-            'latitude' => -8.1132000,
-            'longitude' => 112.6415000,
+            'latitude' => -8.0820213,
+            'longitude' => 112.6381638,
             'radius_meters' => 50,
-            'valid_wifi_ips' => ['192.168.1.1', '127.0.0.1', '10.10.0.1', '::1', '103.144.82.10'],
+            'valid_wifi_ips' => ['192.168.1.1', '127.0.0.1', '10.10.0.1', '::1', '103.144.82.10', '103.163.80.111'],
             'wifi_incident_active' => false,
             'is_active' => true,
         ]);
 
         OfficeLocation::firstOrCreate([
-            'name' => 'Kantor Operasional Fibermedia',
+            'name' => 'Kantor Cabang Malang Kota',
         ], [
-            'latitude' => -6.2087634,
-            'longitude' => 106.8455990,
+            'latitude' => -7.9785000,
+            'longitude' => 112.6312000,
             'radius_meters' => 50,
-            'valid_wifi_ips' => ['127.0.0.1', '::1', '103.144.82.10', '192.168.1.1'],
+            'valid_wifi_ips' => ['127.0.0.1', '::1', '103.144.82.10', '192.168.1.1', '10.10.0.2'],
+            'wifi_incident_active' => false,
+            'is_active' => true,
+        ]);
+
+        OfficeLocation::firstOrCreate([
+            'name' => 'Kantor Cabang Kepanjen',
+        ], [
+            'latitude' => -8.1328000,
+            'longitude' => 112.5714000,
+            'radius_meters' => 50,
+            'valid_wifi_ips' => ['127.0.0.1', '::1', '103.144.82.10', '192.168.1.1', '10.10.0.3'],
+            'wifi_incident_active' => false,
+            'is_active' => true,
+        ]);
+
+        OfficeLocation::firstOrCreate([
+            'name' => 'Kantor Operasional Singosari',
+        ], [
+            'latitude' => -7.8924000,
+            'longitude' => 112.6654000,
+            'radius_meters' => 50,
+            'valid_wifi_ips' => ['127.0.0.1', '::1', '103.144.82.10', '192.168.1.1', '10.10.0.4'],
             'wifi_incident_active' => false,
             'is_active' => true,
         ]);
@@ -289,51 +320,57 @@ class OperationSeeder extends Seeder
 
         $statuses = ['active', 'active', 'active', 'suspended', 'terminated'];
 
-        foreach ($sampleNames as $idx => $name) {
-            $num = $idx + 1;
-            $code = sprintf('FMP-%04d', $num);
-            $pkg = $packageModels[$idx % count($packageModels)];
-            $odp = $odpModels[$idx % count($odpModels)];
-            $team = $teamModels[$idx % count($teamModels)];
-            $status = $statuses[$idx % count($statuses)];
-            $port = ($idx % 8) + 1;
+        if (Customer::count() == 0) {
+            foreach ($sampleNames as $idx => $name) {
+                $num = $idx + 1;
+                $code = sprintf('FMP-%04d', $num);
+                $pkg = $packageModels[$idx % count($packageModels)];
+                $odp = $odpModels[$idx % count($odpModels)];
+                $team = $teamModels[$idx % count($teamModels)];
+                $status = $statuses[$idx % count($statuses)];
+                $port = ($idx % 8) + 1;
 
-            Customer::firstOrCreate([
-                'customer_code' => $code,
-            ], [
-                'external_ref' => 'BILL-'.(1000 + $num),
-                'name' => $name,
-                'nik' => '3507'.sprintf('%012d', 100000000000 + $num),
-                'email' => strtolower(str_replace(' ', '.', $name)).'@gmail.com',
-                'address' => "Jl. Mawar No. {$num}, RT 0{$port}/RW 02, Bululawang",
-                'latitude' => -8.1132000 + ($idx * 0.0008),
-                'longitude' => 112.6415000 + ($idx * 0.0006),
-                'phone' => '0812'.sprintf('%08d', 34560000 + $num),
-                'service_type' => 'pppoe',
-                'bras_id' => $bras->id,
-                'collector' => 'Admin Bululawang',
-                'username' => 'cust_'.strtolower(str_replace('-', '', $code)),
-                'password' => 'pass'.(1000 + $num),
-                'package_id' => $pkg->id,
-                'package' => $pkg->name,
-                'monthly_price' => $pkg->price,
-                'local_address' => '10.10.0.1',
-                'remote_address' => "10.10.1.{$num}",
-                'parent_queue' => 'PARENT_FTTH_BULULAWANG',
-                'rate_limit' => "{$pkg->speed_mbps}M/{$pkg->speed_mbps}M",
-                'subscribed_at' => Carbon::now()->subMonths(3)->addDays($num)->toDateString(),
-                'expires_at' => Carbon::now()->addDays($num + 5)->toDateString(),
-                'status' => $status,
-                'onu_index' => "1/1/1:{$num}",
-                'odp_id' => $odp->id,
-                'odp_code' => $odp->code,
-                'odp_port' => $port,
-                'debt' => $status === 'suspended' ? $pkg->price : 0,
-                'wilayah' => 'Bululawang',
-                'installed_by_team_id' => $team->id,
-                'sales_id' => $salesUser?->id,
-                'notes' => "Pelanggan pemasangan area Bululawang (Port {$port})",
-            ]);
+                // Sebaran alami koordinat area Bululawang & sekitarnya
+                $randomLatOffset = (($idx * 37) % 50 - 25) * 0.0006;
+                $randomLngOffset = (($idx * 43) % 50 - 25) * 0.0006;
+
+                Customer::firstOrCreate([
+                    'customer_code' => $code,
+                ], [
+                    'external_ref' => 'BILL-'.(1000 + $num),
+                    'name' => $name,
+                    'nik' => '3507'.sprintf('%012d', 100000000000 + $num),
+                    'email' => strtolower(str_replace(' ', '.', $name)).'@gmail.com',
+                    'address' => "Jl. Mawar No. {$num}, RT 0{$port}/RW 02, Bululawang",
+                    'latitude' => -8.1132000 + $randomLatOffset,
+                    'longitude' => 112.6415000 + $randomLngOffset,
+                    'phone' => '0812'.sprintf('%08d', 34560000 + $num),
+                    'service_type' => 'pppoe',
+                    'bras_id' => $bras->id,
+                    'collector' => 'Admin Bululawang',
+                    'username' => 'cust_'.strtolower(str_replace('-', '', $code)),
+                    'password' => 'pass'.(1000 + $num),
+                    'package_id' => $pkg->id,
+                    'package' => $pkg->name,
+                    'monthly_price' => $pkg->price,
+                    'local_address' => '10.10.0.1',
+                    'remote_address' => "10.10.1.{$num}",
+                    'parent_queue' => 'PARENT_FTTH_BULULAWANG',
+                    'rate_limit' => "{$pkg->speed_mbps}M/{$pkg->speed_mbps}M",
+                    'subscribed_at' => Carbon::now()->subMonths(3)->addDays($num)->toDateString(),
+                    'expires_at' => Carbon::now()->addDays($num + 5)->toDateString(),
+                    'status' => $status,
+                    'onu_index' => "1/1/1:{$num}",
+                    'odp_id' => $odp->id,
+                    'odp_code' => $odp->code,
+                    'odp_port' => $port,
+                    'debt' => $status === 'suspended' ? $pkg->price : 0,
+                    'wilayah' => 'Bululawang',
+                    'installed_by_team_id' => $team->id,
+                    'sales_id' => $salesUser?->id,
+                    'notes' => "Pelanggan pemasangan area Bululawang (Port {$port})",
+                ]);
+            }
         }
     }
 }

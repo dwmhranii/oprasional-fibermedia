@@ -62,9 +62,14 @@ import { Skeleton } from '../ui/skeleton';
 import { teamService, Team, TeamMember } from '../../lib/teamService';
 import { PageHeader, StatCards, StatusBadge } from '@shared/ui';
 import { formatPhone } from '@shared/lib/formatters';
+import { useAuth } from '../../context/AuthContext';
 
 export const TeamManagement: React.FC = () => {
   const queryClient = useQueryClient();
+  const { can } = useAuth();
+
+  const canManage = can('teams.manage') || can('teams.create');
+  const canDelete = can('teams.delete');
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -301,14 +306,16 @@ export const TeamManagement: React.FC = () => {
               <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isRefetching ? 'animate-spin' : ''}`} />
               Muat Ulang
             </Button>
-            <Button
-              onClick={handleOpenCreate}
-              size="sm"
-              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs h-9 px-4"
-            >
-              <Plus className="w-4 h-4 mr-1.5" />
-              Tambah Tim
-            </Button>
+            {canManage && (
+              <Button
+                onClick={handleOpenCreate}
+                size="sm"
+                className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs h-9 px-4"
+              >
+                <Plus className="w-4 h-4 mr-1.5" />
+                Tambah Tim
+              </Button>
+            )}
           </div>
         }
       />
@@ -604,25 +611,29 @@ export const TeamManagement: React.FC = () => {
                 </div>
 
                 {/* Card Actions Footer */}
-                <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleOpenEdit(team)}
-                    className="flex-1 text-xs font-semibold h-8 border-border hover:bg-white text-slate-700"
-                  >
-                    <Edit2 className="w-3.5 h-3.5 mr-1" />
-                    Ubah
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleOpenDelete(team)}
-                    className="text-xs font-semibold h-8 px-2.5 border-rose-200 text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
+                {canManage && (
+                  <div className="p-4 border-t border-border bg-accent/20 flex items-center justify-between gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOpenEdit(team)}
+                      className="flex-1 text-xs font-semibold h-8 border-border hover:bg-card text-foreground"
+                    >
+                      <Edit2 className="w-3.5 h-3.5 mr-1 text-primary" />
+                      Ubah
+                    </Button>
+                    {canDelete && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleOpenDelete(team)}
+                        className="text-xs font-semibold h-8 px-2.5 border-destructive/30 text-destructive hover:bg-destructive/10"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                )}
               </Card>
             );
           })}

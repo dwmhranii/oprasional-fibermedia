@@ -1,7 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { WorkOrderDetailModal } from './WorkOrderDetailModal';
 import { LiveFieldMap } from '../components/LiveFieldMap';
+import {
+  isQaClosedOrApproved,
+  isQaSubmitted,
+  isQaExpiredTicket,
+  isNeedsQaReview,
+  isQaValidatedDone,
+  WorkOrderFilterKey,
+} from '../utils/qaStatus';
 import {
   FilterBar,
   TicketCard,
@@ -10,38 +18,84 @@ import {
 } from '../design-system';
 import { Map, List, Radio } from 'lucide-react';
 
-export const WorkOrdersScreen: React.FC = () => {
+interface WorkOrdersScreenProps {
+  initialViewMode?: 'list' | 'map';
+  initialFilter?: WorkOrderFilterKey;
+}
+
+export const WorkOrdersScreen: React.FC<WorkOrdersScreenProps> = ({
+  initialViewMode = 'list',
+  initialFilter,
+}) => {
   const { currentUser, workOrders, acceptTicket } = useApp();
 
-  const [activeFilter, setActiveFilter] = useState<'active' | 'psb' | 'complaint' | 'done' | 'all'>('active');
-  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
+  const isQa = currentUser.role === 'qa';
+  const [activeFilter, setActiveFilter] = useState<WorkOrderFilterKey>(
+    initialFilter ?? (isQa ? 'needs_review' : 'active')
+  );
+  const [viewMode, setViewMode] = useState<'list' | 'map'>(initialViewMode);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedTicketId, setSelectedTicketId] = useState<number | null>(null);
+  const [selectedTicketId, setSelectedTicketId] = useState<number | string | null>(null);
 
-  // Technicians only see Work Orders assigned to their team
+  useEffect(() => {
+    if (initialViewMode) {
+      setViewMode(initialViewMode);
+    }
+  }, [initialViewMode]);
+
+  useEffect(() => {
+    if (initialFilter) {
+      setActiveFilter(initialFilter);
+    }
+  }, [initialFilter]);
+
+  // Technicians only see Work Orders assigned to their team; QA sees all Work Orders
   const myTeamWorkOrders = workOrders.filter((wo) =>
-    currentUser.role === 'teknisi' ? wo.assigned_team_id === currentUser.team_id : true
+    currentUser.role === 'teknisi'
+      ? Number(wo.assigned_team_id) === Number(currentUser.team_id) ||
+        (wo.assigned_team && currentUser.team_name && wo.assigned_team.toLowerCase() === currentUser.team_name.toLowerCase()) ||
+        (wo.assigned_team_name && currentUser.team_name && wo.assigned_team_name.toLowerCase() === currentUser.team_name.toLowerCase())
+      : true
   );
 
-  const activeCount = myTeamWorkOrders.filter(
-    (w) => w.status !== 'closed' && w.status !== 'resolved'
+  const pendingQaCount = myTeamWorkOrders.filter(isNeedsQaReview).length;
+  const qaExpiredCount = myTeamWorkOrders.filter(isQaExpiredTicket).length;
+  const qaSubmittedCount = myTeamWorkOrders.filter((w) => isQaSubmitted(w) && !isQaClosedOrApproved(w)).length;
+  const inProgressOnlyCount = myTeamWorkOrders.filter(
+    (w) => !isQaClosedOrApproved(w) && !isNeedsQaReview(w) && !isQaExpiredTicket(w) && !isQaSubmitted(w)
   ).length;
+  const activeCount = myTeamWorkOrders.filter((w) => !isQaClosedOrApproved(w)).length;
   const psbCount = myTeamWorkOrders.filter((w) => w.type === 'psb').length;
   const complaintCount = myTeamWorkOrders.filter((w) => w.type === 'complaint').length;
-  const doneCount = myTeamWorkOrders.filter(
-    (w) => w.status === 'closed' || w.status === 'resolved'
-  ).length;
+  const doneCount = myTeamWorkOrders.filter(isQaClosedOrApproved).length;
 
   // Filtered tickets
   const filteredTickets = myTeamWorkOrders.filter((wo) => {
-    if (activeFilter === 'active') {
-      if (wo.status === 'closed' || wo.status === 'resolved') return false;
+    if (activeFilter === 'needs_review') {
+      if (isQa) {
+        if (!isNeedsQaReview(wo)) return false;
+      } else {
+        if (!isNeedsQaReview(wo) && !isQaExpiredTicket(wo) && !isQaSubmitted(wo)) return false;
+        if (isQaClosedOrApproved(wo)) return false;
+      }
+    } else if (activeFilter === 'expired') {
+      if (!isQaExpiredTicket(wo)) return false;
+    } else if (activeFilter === 'submitted') {
+      if (!isQaSubmitted(wo) || isQaClosedOrApproved(wo)) return false;
+    } else if (activeFilter === 'active') {
+      if (isQa) {
+        if (isQaClosedOrApproved(wo) || isNeedsQaReview(wo) || isQaExpiredTicket(wo) || isQaSubmitted(wo)) return false;
+      } else {
+        if (isQaClosedOrApproved(wo)) return false;
+      }
+    } else if (activeFilter === 'assigned') {
+      if (wo.status !== 'assigned') return false;
     } else if (activeFilter === 'psb') {
       if (wo.type !== 'psb') return false;
     } else if (activeFilter === 'complaint') {
       if (wo.type !== 'complaint') return false;
     } else if (activeFilter === 'done') {
-      if (wo.status !== 'closed' && wo.status !== 'resolved') return false;
+      if (!isQaClosedOrApproved(wo)) return false;
     }
 
     if (searchQuery.trim()) {
@@ -59,7 +113,12 @@ export const WorkOrdersScreen: React.FC = () => {
 
   // Always get fresh ticket state from context
   const selectedTicket = selectedTicketId
-    ? workOrders.find((w) => w.id === selectedTicketId) || null
+    ? workOrders.find(
+        (w) =>
+          w.id === selectedTicketId ||
+          String(w.id) === String(selectedTicketId) ||
+          String((w as any).raw_id) === String(selectedTicketId)
+      ) || null
     : null;
 
   return (
@@ -68,10 +127,10 @@ export const WorkOrdersScreen: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-base font-extrabold text-content-primary tracking-tight">
-            Work Order {currentUser.team_name || 'Tim'}
+            {isQa ? 'Antrean Validasi Mutu (QA/PIC)' : `Work Order ${currentUser.team_name || 'Tim'}`}
           </h1>
           <p className="text-xs text-content-muted">
-            Daftar tugas penanganan tiket lapangan
+            {isQa ? 'Periksa bukti teknis dan validasi pekerjaan sebelum diselesaikan Admin' : 'Daftar tugas penanganan tiket lapangan'}
           </p>
         </div>
 
@@ -107,13 +166,27 @@ export const WorkOrdersScreen: React.FC = () => {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Cari nomor WO, nama pelanggan, alamat, atau kode ODP..."
-        tabs={[
-          { id: 'active', label: 'Aktif', count: activeCount },
-          { id: 'psb', label: 'PSB', count: psbCount },
-          { id: 'complaint', label: 'Gangguan', count: complaintCount },
-          { id: 'done', label: 'Selesai', count: doneCount },
-          { id: 'all', label: 'Semua', count: myTeamWorkOrders.length },
-        ]}
+        tabs={
+          isQa
+            ? [
+                { id: 'needs_review', label: 'Tinjauan QA (15m)', count: pendingQaCount },
+                { id: 'expired', label: 'Terlewat (>15m)', count: qaExpiredCount },
+                { id: 'submitted', label: 'Approval Admin', count: qaSubmittedCount },
+                { id: 'active', label: 'Dikerjakan Tim', count: inProgressOnlyCount },
+                { id: 'done', label: 'Selesai Resmi', count: doneCount },
+                { id: 'all', label: 'Semua', count: myTeamWorkOrders.length },
+              ]
+            : [
+                { id: 'active', label: 'Aktif & Rework', count: activeCount },
+                ...(pendingQaCount + qaExpiredCount + qaSubmittedCount > 0
+                  ? [{ id: 'needs_review', label: 'Validasi QA/Admin', count: pendingQaCount + qaExpiredCount + qaSubmittedCount }]
+                  : []),
+                { id: 'psb', label: 'PSB', count: psbCount },
+                { id: 'complaint', label: 'Gangguan', count: complaintCount },
+                { id: 'done', label: 'Selesai Resmi', count: doneCount },
+                { id: 'all', label: 'Semua', count: myTeamWorkOrders.length },
+              ]
+        }
         activeTabId={activeFilter}
         onTabChange={(id) => setActiveFilter(id as any)}
       />

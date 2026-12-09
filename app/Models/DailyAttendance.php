@@ -14,7 +14,7 @@ class DailyAttendance extends Model
         'user_id',
         'work_date',
         'track', // office, field
-        'status', // hadir, field_checkin, izin, sakit, alpa
+        'status', // hadir, field_checkin, izin, sakit, cuti, alpa
         'check_in_at',
         'check_in_lat',
         'check_in_lng',
@@ -97,5 +97,56 @@ class DailyAttendance extends Model
     public function checkOutMedia(): BelongsTo
     {
         return $this->belongsTo(Media::class, 'check_out_media_id');
+    }
+
+    public function analyzeIp(): array
+    {
+        $ip = $this->client_ip;
+        if (! $ip || in_array($ip, ['127.0.0.1', '::1', '127.0.1.1'])) {
+            return [
+                'ip' => $ip ?: '127.0.0.1',
+                'isp' => 'Jaringan Pengembangan Lokal (Loopback)',
+                'network_type' => 'Lokal / Terowongan Dev',
+                'is_office' => true,
+            ];
+        }
+
+        // Cek Wi-Fi Kantor
+        $office = $this->office ?: OfficeLocation::whereJsonContains('valid_wifi_ips', $ip)->first();
+        if ($office) {
+            return [
+                'ip' => $ip,
+                'isp' => 'PT Fibermedia Inovasi Solusindo',
+                'network_type' => "Wi-Fi {$office->name} (Sah)",
+                'is_office' => true,
+            ];
+        }
+
+        $isp = 'ISP Publik';
+        $type = 'Jaringan Eksternal';
+
+        if (str_starts_with($ip, '103.144.') || str_starts_with($ip, '103.')) {
+            $isp = 'PT Fibermedia Inovasi Solusindo';
+            $type = 'FTTH / Jaringan Pelanggan Fibermedia';
+        } elseif (str_starts_with($ip, '180.24') || str_starts_with($ip, '180.25') || str_starts_with($ip, '114.12')) {
+            $isp = 'PT Telkomsel';
+            $type = 'Data Seluler (Telkomsel)';
+        } elseif (str_starts_with($ip, '114.5') || str_starts_with($ip, '182.253')) {
+            $isp = 'Indosat Ooredoo Hutchison';
+            $type = 'Data Seluler (Indosat/Tri)';
+        } elseif (str_starts_with($ip, '112.215') || str_starts_with($ip, '103.236')) {
+            $isp = 'PT XL Axiata Tbk';
+            $type = 'Data Seluler (XL/AXIS)';
+        } elseif (str_starts_with($ip, '192.168.') || str_starts_with($ip, '10.')) {
+            $isp = 'Subnet Privat Lokal';
+            $type = 'Wi-Fi / LAN Kantor';
+        }
+
+        return [
+            'ip' => $ip,
+            'isp' => $isp,
+            'network_type' => $type,
+            'is_office' => false,
+        ];
     }
 }

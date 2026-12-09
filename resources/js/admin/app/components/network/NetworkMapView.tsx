@@ -41,6 +41,7 @@ import {
   Download,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { GOOGLE_MAPS_TILES } from '@shared/ui/mapTiles';
 
 // Perbaikan ikon marker default Leaflet
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -142,20 +143,23 @@ export const NetworkMapView: React.FC = () => {
   const createTileLayer = (mode: 'google-streets' | 'google-satellite' | 'osm'): L.TileLayer => {
     switch (mode) {
       case 'google-streets':
-        return L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-          maxZoom: 20,
-          attribution: '&copy; Google Maps &bull; Fibermedia Ops',
+        return L.tileLayer(GOOGLE_MAPS_TILES.streets.url, {
+          maxZoom: GOOGLE_MAPS_TILES.streets.maxZoom,
+          subdomains: GOOGLE_MAPS_TILES.streets.subdomains,
+          attribution: GOOGLE_MAPS_TILES.streets.attribution,
         });
       case 'google-satellite':
-        return L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-          maxZoom: 20,
-          attribution: '&copy; Google Maps Satelit &bull; Fibermedia Ops',
+        return L.tileLayer(GOOGLE_MAPS_TILES.satellite.url, {
+          maxZoom: GOOGLE_MAPS_TILES.satellite.maxZoom,
+          subdomains: GOOGLE_MAPS_TILES.satellite.subdomains,
+          attribution: GOOGLE_MAPS_TILES.satellite.attribution,
         });
       case 'osm':
       default:
-        return L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        return L.tileLayer(GOOGLE_MAPS_TILES.terrain.url, {
+          maxZoom: GOOGLE_MAPS_TILES.terrain.maxZoom,
+          subdomains: GOOGLE_MAPS_TILES.terrain.subdomains,
+          attribution: GOOGLE_MAPS_TILES.terrain.attribution,
         });
     }
   };

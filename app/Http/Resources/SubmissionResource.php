@@ -49,13 +49,16 @@ class SubmissionResource extends JsonResource
             'status' => $this->status?->value ?? $this->status,
             'validation_notes' => $this->validation_notes,
             'documents' => $this->whenLoaded('submissionDocuments', function () use ($formatDate) {
-                return $this->submissionDocuments->map(function ($doc) use ($formatDate) {
+                return $this->submissionDocuments
+                    ->where('is_active', true)
+                    ->values()
+                    ->map(function ($doc) use ($formatDate) {
                     return [
                         'id' => $doc->id,
                         'document_type' => $doc->document_type,
                         'original_name' => $doc->original_name,
                         'path' => $doc->path,
-                        'url' => Storage::url($doc->path),
+                        'url' => '/storage/'.ltrim($doc->path, '/'),
                         'status' => $doc->status,
                         'is_active' => $doc->is_active,
                         'review_notes' => $doc->relationLoaded('reviews') ? $doc->reviews->last()?->review_notes : null,

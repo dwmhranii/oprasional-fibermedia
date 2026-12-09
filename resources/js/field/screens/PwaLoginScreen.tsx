@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
-  Radio,
   User,
   Lock,
   Eye,
@@ -15,10 +15,23 @@ import {
   Zap,
   MapPin,
   Camera,
+  Download,
+  CheckCircle2,
+  X,
+  MoreVertical,
 } from 'lucide-react';
 
 export const PwaLoginScreen: React.FC = () => {
-  const { login, deviceUuid, accentConfig, allUsers, showToast } = useApp();
+  const { login, deviceUuid, accentConfig, allUsers, showToast, logoutReason, clearLogoutReason } = useApp();
+  const {
+    isInstalled,
+    isIOS,
+    install,
+    showAndroidGuide,
+    setShowAndroidGuide,
+    showIOSGuide,
+    setShowIOSGuide,
+  } = usePWAInstall();
 
   const [loginInput, setLoginInput] = useState<string>('');
   const [password, setPassword] = useState<string>('');
@@ -39,43 +52,6 @@ export const PwaLoginScreen: React.FC = () => {
       // Abaikan jika tidak didukung
     }
   }, []);
-
-  const demoFieldAccounts = [
-    {
-      label: 'Teknisi A1',
-      role: 'Teknisi Lapangan',
-      email: 'teknisi.a1@fibermedia.test',
-      pass: 'password',
-      badge: 'border-cyan-500/40 text-cyan-400 bg-cyan-500/10 hover:bg-cyan-500/20',
-    },
-    {
-      label: 'Staf Sales',
-      role: 'Sales Lapangan',
-      email: 'sales@example.com',
-      pass: 'password',
-      badge: 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20',
-    },
-    {
-      label: 'Field Collector',
-      role: 'Penagihan Lapangan',
-      email: 'collector@example.com',
-      pass: 'password',
-      badge: 'border-amber-500/40 text-amber-400 bg-amber-500/10 hover:bg-amber-500/20',
-    },
-    {
-      label: 'NOC Dispatcher',
-      role: 'Monitoring Jaringan',
-      email: 'noc@example.com',
-      pass: 'password',
-      badge: 'border-indigo-500/40 text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20',
-    },
-  ];
-
-  const handleSelectDemo = (acc: typeof demoFieldAccounts[0]) => {
-    setLoginInput(acc.email);
-    setPassword(acc.pass);
-    setErrorMessage('');
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,33 +101,22 @@ export const PwaLoginScreen: React.FC = () => {
       <div className="max-w-md w-full mx-auto relative z-10 space-y-5">
         {/* Brand Wordmark & PWA Header */}
         <div className="text-center space-y-2">
-          <div
-            className="inline-flex items-center justify-center w-14 h-14 rounded-2xl shadow-xl border mb-1"
-            style={{
-              background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
-              boxShadow: `0 0 24px ${accentConfig.glowRgba}`,
-              borderColor: `${accentConfig.secondaryHex}55`,
-            }}
-          >
-            <Radio className="w-7 h-7 text-slate-950 stroke-[2.5] animate-pulse" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-black tracking-tight text-white flex items-center justify-center gap-1.5">
-              <span>FIBERMEDIA</span>
-              <span
-                className="text-xs px-2 py-0.5 rounded-md font-mono font-bold tracking-wider uppercase border"
-                style={{
-                  color: accentConfig.secondaryHex,
-                  backgroundColor: `${accentConfig.primaryHex}20`,
-                  borderColor: `${accentConfig.primaryHex}60`,
-                }}
-              >
-                FIELD PWA
-              </span>
-            </h1>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Aplikasi Operasional Lapangan
-            </p>
+          <img
+            src="/logo-fibermedia-play.png"
+            alt="Fibermedia Play"
+            className="h-10 sm:h-11 mx-auto object-contain drop-shadow-md mb-2"
+          />
+          <div className="flex items-center justify-center gap-1.5">
+            <span
+              className="text-[10px] px-2.5 py-0.5 rounded-md font-mono font-bold tracking-wider uppercase border"
+              style={{
+                color: accentConfig.secondaryHex,
+                backgroundColor: `${accentConfig.primaryHex}20`,
+                borderColor: `${accentConfig.primaryHex}60`,
+              }}
+            >
+              OPERASIONAL LAPANGAN PWA
+            </span>
           </div>
         </div>
 
@@ -165,6 +130,26 @@ export const PwaLoginScreen: React.FC = () => {
               Gunakan email atau nama pengguna yang telah terdaftar.
             </p>
           </div>
+
+          {logoutReason && (
+            <div
+              role="status"
+              className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-200 text-xs flex items-center justify-between gap-2 animate-in fade-in-0 duration-150"
+            >
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+                <span>{logoutReason}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearLogoutReason}
+                className="text-amber-300/80 hover:text-amber-200 p-0.5 cursor-pointer"
+                aria-label="Tutup pesan"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {errorMessage && (
             <div
@@ -190,6 +175,7 @@ export const PwaLoginScreen: React.FC = () => {
                   onChange={(e) => {
                     setLoginInput(e.target.value);
                     if (errorMessage) setErrorMessage('');
+                    if (logoutReason) clearLogoutReason();
                   }}
                   placeholder="teknisi.a1@fibermedia.test atau username"
                   className="w-full bg-[#050C1B]/80 border border-blue-900/70 rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-colors"
@@ -275,32 +261,6 @@ export const PwaLoginScreen: React.FC = () => {
             </div>
           </form>
 
-          {/* Quick Demo Selector for Field Operations */}
-          <div className="pt-3 border-t border-blue-900/60 space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold">
-              <span className="flex items-center gap-1">
-                <Zap className="w-3.5 h-3.5 text-amber-400" />
-                Akun Uji Lapangan Cepat:
-              </span>
-              <span className="text-[10px] text-slate-500 font-mono">Sandi: password</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {demoFieldAccounts.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => handleSelectDemo(acc)}
-                  className={`text-left p-2 rounded-xl border text-[11px] transition cursor-pointer ${acc.badge} ${
-                    loginInput === acc.email ? 'ring-1 ring-cyan-400 font-bold' : 'opacity-85 hover:opacity-100'
-                  }`}
-                >
-                  <div className="font-semibold truncate">{acc.label}</div>
-                  <div className="text-[9px] opacity-75 truncate">{acc.role}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Device Binding & Node Info (PRD Security) */}
           <div className="pt-2 border-t border-blue-900/60 flex items-center justify-between text-[10px] text-slate-400">
             <div className="flex items-center gap-1.5 truncate">
@@ -315,7 +275,145 @@ export const PwaLoginScreen: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* ATURAN USER: Kartu Unduh Aplikasi Android di Halaman Login PWA */}
+        {!isInstalled ? (
+          <div className="bg-[#08152E]/90 border border-cyan-500/40 rounded-3xl p-4 sm:p-5 shadow-2xl backdrop-blur-xl space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-400 shadow-md">
+                <Download className="w-5 h-5 animate-pulse" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-white">Unduh Aplikasi Android</h3>
+                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold uppercase">
+                    PWA / APK
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug">
+                  Pasang langsung di layar HP untuk akses cepat tanpa browser & menerima notifikasi tugas lapangan.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => install()}
+              className="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 shadow-md flex items-center justify-center gap-2 cursor-pointer transition active:scale-95"
+            >
+              <Download className="w-4 h-4" />
+              <span>Pasang Aplikasi di HP Android</span>
+            </button>
+          </div>
+        ) : (
+          <div className="bg-[#08152E]/80 border border-emerald-500/30 rounded-2xl p-3 flex items-center justify-center gap-2 text-xs text-emerald-400 font-semibold shadow-inner">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <span>Aplikasi Android Resmi Terpasang (Mode Mandiri PWA)</span>
+          </div>
+        )}
       </div>
+
+      {/* Modal Panduan Pemasangan Android */}
+      {showAndroidGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="w-full max-w-sm rounded-2xl bg-[#08152E] border border-cyan-500/40 p-6 shadow-2xl text-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-blue-900/60">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-5 h-5 text-cyan-400" />
+                <h3 className="text-sm sm:text-base font-bold text-white">
+                  Pasang di HP Android
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowAndroidGuide(false)}
+                className="rounded-lg p-1 text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3.5 text-xs text-slate-300 leading-relaxed">
+              <div className="flex items-start gap-3">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-bold text-cyan-300 border border-cyan-500/40 text-[11px]">
+                  1
+                </span>
+                <p>
+                  Tekan ikon menu titik tiga (<MoreVertical className="w-3.5 h-3.5 inline text-cyan-400" />) di pojok kanan atas browser Google Chrome.
+                </p>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-bold text-cyan-300 border border-cyan-500/40 text-[11px]">
+                  2
+                </span>
+                <p>
+                  Pilih menu <strong>"Pasang Aplikasi"</strong> atau <strong>"Tambahkan ke Layar Utama" (Add to Home screen)</strong>.
+                </p>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-bold text-cyan-300 border border-cyan-500/40 text-[11px]">
+                  3
+                </span>
+                <p>
+                  Tekan <strong>"Pasang" / "Install"</strong>. Aplikasi Fibermedia Field akan langsung terpasang di HP layaknya aplikasi Android asli.
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowAndroidGuide(false)}
+              className="mt-6 w-full rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 py-2.5 text-xs font-bold text-slate-950 hover:brightness-110 transition cursor-pointer shadow-lg"
+            >
+              Saya Mengerti
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Panduan Pemasangan iOS */}
+      {showIOSGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="w-full max-w-sm rounded-2xl bg-[#08152E] border border-cyan-500/40 p-6 shadow-2xl text-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-blue-900/60">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-5 h-5 text-cyan-400" />
+                <h3 className="text-sm sm:text-base font-bold text-white">
+                  Pasang di iPhone / iPad
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowIOSGuide(false)}
+                className="rounded-lg p-1 text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3.5 text-xs text-slate-300 leading-relaxed">
+              <p className="flex items-start gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-bold text-cyan-300 border border-cyan-500/40 text-[11px]">1</span>
+                <span>Tekan tombol <strong>Share</strong> (ikon kotak dengan panah ke atas) pada bilah menu Safari.</span>
+              </p>
+              <p className="flex items-start gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-bold text-cyan-300 border border-cyan-500/40 text-[11px]">2</span>
+                <span>Gulir ke bawah lalu pilih menu <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong>.</span>
+              </p>
+              <p className="flex items-start gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/20 font-bold text-cyan-300 border border-cyan-500/40 text-[11px]">3</span>
+                <span>Tekan <strong>Tambah (Add)</strong> di pojok kanan atas untuk menyelesaikan pemasangan.</span>
+              </p>
+            </div>
+
+            <button
+              onClick={() => setShowIOSGuide(false)}
+              className="mt-6 w-full rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 py-2.5 text-xs font-bold text-slate-950 hover:brightness-110 transition cursor-pointer shadow-lg"
+            >
+              Saya Mengerti
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

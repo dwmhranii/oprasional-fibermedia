@@ -21,10 +21,11 @@ export const PWAInstallButton: React.FC = () => {
     return (
       <button
         onClick={install}
-        className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+        className="flex items-center gap-1 sm:gap-1.5 rounded-lg bg-sky-600 px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5" />
-        Pasang PWA
+        <span className="hidden sm:inline">Pasang PWA</span>
+        <span className="sm:hidden">Pasang</span>
       </button>
     );
   }
@@ -82,12 +83,13 @@ export const PWAInstallButton: React.FC = () => {
 
   return (
     <button
-      onClick={() => alert('PWA dapat dipasang melalui menu browser Anda ("Install App" atau "Add to Home Screen").')}
-      className="hidden sm:flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 transition"
-      title="Install PWA"
+      onClick={() => install()}
+      className="flex items-center gap-1 sm:gap-1.5 rounded-lg border border-cyan-500/50 bg-[#0C1933] px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-cyan-300 hover:bg-[#122449] transition cursor-pointer whitespace-nowrap shrink-0"
+      title="Pasang Aplikasi Android (PWA)"
     >
-      <Download className="w-3.5 h-3.5 text-slate-500" />
-      Install
+      <Download className="w-3.5 h-3.5 text-cyan-400" />
+      <span className="hidden sm:inline">Pasang PWA</span>
+      <span className="sm:hidden">Pasang</span>
     </button>
   );
 };

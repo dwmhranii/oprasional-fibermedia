@@ -187,7 +187,7 @@ class DashboardService
             SUM(CASE WHEN created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as baru,
             SUM(CASE WHEN status = 'unassigned' OR (assigned_team_id IS NULL AND status IN ('open', 'unassigned')) THEN 1 ELSE 0 END) as belum_ditugaskan,
             SUM(CASE WHEN status = 'escalated_to_admin' OR (reassign_count >= ? AND status NOT IN ('resolved', 'closed', 'cancelled')) THEN 1 ELSE 0 END) as diteruskan_ke_admin,
-            SUM(CASE WHEN status = 'phase_1_completed' OR review_status = 'pending' THEN 1 ELSE 0 END) as perlu_ditinjau
+            SUM(CASE WHEN (status = 'phase_1_completed' AND (review_status IS NULL OR review_status != 'rework')) OR review_status IN ('pending', 'pending_qa', 'needs_review', 'flagged', 'expired_to_admin', 'approved') THEN 1 ELSE 0 END) as perlu_ditinjau
         ", [$startDate, $endDate, $maxOper])->first();
 
         return [
@@ -394,28 +394,24 @@ class DashboardService
         // ODC bermasalah
         $odcBermasalah = (int) Odc::whereIn('operational_status', ['disrupted', 'cut'])->count();
 
-        // ODP bermasalah
-        $odpBermasalah = (int) Odp::whereIn('operational_status', ['disrupted', 'cut'])->count();
+        $driver = DB::connection()->getDriverName();
+        $odpApprovalCond = $driver === 'pgsql' ? 'is_approved = false' : 'is_approved = 0';
+        $odpRaw = Odp::selectRaw("
+            SUM(CASE WHEN operational_status IN ('disrupted', 'cut') THEN 1 ELSE 0 END) as bermasalah,
+            SUM(CASE WHEN {$odpApprovalCond} OR (proposed_latitude IS NOT NULL AND proposed_longitude IS NOT NULL AND proposed_latitude != latitude) THEN 1 ELSE 0 END) as menunggu
+        ")->first();
+        $odpBermasalah = (int) ($odpRaw->bermasalah ?? 0);
+        $perubahanMenunggu = (int) ($odpRaw->menunggu ?? 0);
 
-        // Kabel bermasalah
-        $kabelBermasalah = (int) CableTrack::whereIn('operational_status', ['disrupted', 'cut'])->count();
-
-        // Perubahan lapangan menunggu persetujuan (relokasi ODP / unapproved)
-        $perubahanMenunggu = (int) Odp::where(function ($q) {
-            $q->where('is_approved', false)
-                ->orWhere(function ($sub) {
-                    $sub->whereNotNull('proposed_latitude')
-                        ->whereNotNull('proposed_longitude')
-                        ->whereColumn('proposed_latitude', '!=', 'latitude');
-                });
-        })->count();
-
-        // Jalur kabel belum digambar
-        $jalurKabelBelumDigambar = (int) CableTrack::where(function ($q) {
-            $q->whereNull('coordinates')
-                ->orWhere('coordinates', '[]')
-                ->orWhere('simplified_points_count', '<', 2);
-        })->count();
+        $emptyCoordsCond = $driver === 'pgsql'
+            ? "(coordinates IS NULL OR simplified_points_count < 2 OR coordinates::text = '[]')"
+            : "(coordinates IS NULL OR simplified_points_count < 2 OR coordinates = '[]')";
+        $cableRaw = CableTrack::selectRaw("
+            SUM(CASE WHEN operational_status IN ('disrupted', 'cut') THEN 1 ELSE 0 END) as bermasalah,
+            SUM(CASE WHEN {$emptyCoordsCond} THEN 1 ELSE 0 END) as belum_digambar
+        ")->first();
+        $kabelBermasalah = (int) ($cableRaw->bermasalah ?? 0);
+        $jalurKabelBelumDigambar = (int) ($cableRaw->belum_digambar ?? 0);
 
         // Gangguan Massal Aktif (Fase N1)
         $activeIncidents = 0;
@@ -528,9 +524,9 @@ class DashboardService
 
         // d. Tiket Perlu Ditinjau (High)
         $reviewComplaints = Complaint::where(function ($q) {
-            $q->where('status', 'phase_1_completed')
-                ->orWhere('review_status', 'pending');
-        })->latest('phase_1_completed_at')->take(4)->get();
+            $q->where(fn ($sub) => $sub->where('status', 'phase_1_completed')->where(fn ($r) => $r->whereNull('review_status')->orWhere('review_status', '!=', 'rework')))
+                ->orWhereIn('review_status', ['pending', 'pending_qa', 'needs_review', 'approved', 'flagged', 'expired_to_admin']);
+        })->whereNull('closed_at')->whereNull('verified_at')->latest('phase_1_completed_at')->take(4)->get();
 
         foreach ($reviewComplaints as $c) {
             $items[] = [

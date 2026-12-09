@@ -5,14 +5,35 @@
     <link rel="icon" type="image/png" href="/logo-fibermedia.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Fibermedia - Sistem Manajemen Admin</title>
-    <script type="module" crossorigin src="/assets/admin-BPflk4SQ.js"></script>
+    <script>
+      // Pastikan Service Worker root dan cache usang tidak pernah mengintersepsi rute admin SPA
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (var i = 0; i < registrations.length; i++) {
+            if (!registrations[i].scope.includes('/pwa/')) {
+              registrations[i].unregister();
+            }
+          }
+        });
+      }
+      if ('caches' in window) {
+        caches.keys().then(function(keys) {
+          for (var i = 0; i < keys.length; i++) {
+            if (!keys[i].startsWith('fm-pwa')) {
+              caches.delete(keys[i]);
+            }
+          }
+        });
+      }
+    </script>
+    <script type="module" crossorigin src="/assets/admin-Bef3AhQq.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-CRp4-p1P.js">
-    <link rel="modulepreload" crossorigin href="/assets/leaflet-Cu3oySJR.js">
+    <link rel="modulepreload" crossorigin href="/assets/leaflet-DQPHLRF3.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-query-BKo2lb02.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-maps-BIDDVODY.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-maps-vYwq_tDx.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-charts-B97dNVlx.js">
     <link rel="stylesheet" crossorigin href="/assets/leaflet-CIGW-MKW.css">
-    <link rel="stylesheet" crossorigin href="/assets/admin-BcntVPT7.css">
+    <link rel="stylesheet" crossorigin href="/assets/admin-B3lkSMmI.css">
   <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
   <body>
     <div id="root"></div>

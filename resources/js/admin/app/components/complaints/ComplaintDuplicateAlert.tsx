@@ -19,19 +19,19 @@ export const ComplaintDuplicateAlert: React.FC<ComplaintDuplicateAlertProps> = (
 
   return (
     <div
-      className={`rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm text-amber-900 ${className}`}
+      className={`rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 shadow-sm text-foreground ${className}`}
     >
       <div className="flex items-start gap-3">
-        <div className="p-1.5 bg-amber-200/80 rounded-lg text-amber-800 flex-shrink-0 mt-0.5">
+        <div className="p-1.5 bg-rose-500/20 rounded-lg text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5">
           <AlertTriangle className="w-5 h-5" />
         </div>
         <div className="flex-1 space-y-2">
           <div>
-            <h4 className="text-sm font-semibold text-amber-900">
-              Peringatan: Pelanggan Memiliki Tiket Pengaduan Aktif ({duplicates.length})
+            <h4 className="text-sm font-bold text-rose-700 dark:text-rose-300">
+              Pembuatan Tiket Diblokir: Pelanggan Masih Memiliki Tiket Aktif ({duplicates.length})
             </h4>
-            <p className="text-xs text-amber-800 leading-relaxed">
-              Ditemukan tiket pengaduan yang masih berjalan untuk pelanggan ini. Anda tetap dapat melanjutkan pembuatan tiket jika ini adalah kendala baru yang berbeda.
+            <p className="text-xs text-rose-700/90 dark:text-rose-200/90 leading-relaxed">
+              Tidak dapat membuat tiket ganda untuk pelanggan yang sama. Selesaikan atau batalkan tiket pengaduan aktif di bawah ini terlebih dahulu.
             </p>
           </div>
 
@@ -39,24 +39,24 @@ export const ComplaintDuplicateAlert: React.FC<ComplaintDuplicateAlertProps> = (
             {duplicates.map((dup) => (
               <div
                 key={dup.id}
-                className="flex items-center justify-between bg-white/90 border border-amber-200 rounded-lg px-3 py-2 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 bg-card border border-rose-500/30 rounded-lg px-3 py-2 text-xs"
               >
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-gray-900">{dup.ticket_number}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-foreground font-mono">{dup.ticket_number}</span>
                   <ComplaintStatusBadge status={dup.status} />
-                  <span className="text-gray-500">• {dup.subject}</span>
+                  <span className="text-muted-foreground">• {dup.subject}</span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-[11px] text-gray-400">
+                  <span className="text-[11px] text-muted-foreground">
                     {formatDate(dup.created_at)}
                   </span>
                   {onViewTicket && (
                     <button
                       type="button"
                       onClick={() => onViewTicket(dup.id)}
-                      className="text-amber-800 hover:text-amber-950 font-medium inline-flex items-center gap-1"
+                      className="text-rose-700 dark:text-rose-300 hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <span>Lihat</span>
+                      <span>Lihat Tiket</span>
                       <ExternalLink className="w-3 h-3" />
                     </button>
                   )}

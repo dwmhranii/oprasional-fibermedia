@@ -39,6 +39,9 @@ class StoreSubmissionRequest extends FormRequest
             'ktp_base64' => 'nullable|string',
             'kk_base64' => 'nullable|string',
             'rumah_base64' => 'nullable|string',
+            'house_base64' => 'nullable|string',
+            'lainnya_base64' => 'nullable|string',
+            'other_base64' => 'nullable|string',
         ];
     }
 

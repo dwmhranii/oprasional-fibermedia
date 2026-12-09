@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "vite build && node scripts/copy-dist.cjs",
+    "build": "node scripts/clean-dist.cjs && vite build && node scripts/copy-dist.cjs",
     "dev": "vite",
     "types": "php artisan types:generate",
     "types:check": "php artisan types:generate --check",

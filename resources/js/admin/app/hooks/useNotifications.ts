@@ -13,8 +13,10 @@ export const useNotifications = () => {
   const { data: notifications = [], isLoading, isError, error } = useQuery({
     queryKey: ['notifications'],
     queryFn: getNotifications,
-    refetchInterval: 10000, // Automatic polling to GET /api/notifications every 10 seconds
-    refetchOnWindowFocus: true, // Auto refetch when user opens/focuses the window
+    refetchInterval: 60000, // Polling setiap 60 detik jika aktif
+    refetchIntervalInBackground: false, // Jangan membebani koneksi server jika tab berada di latar belakang
+    refetchOnWindowFocus: true, // Ambil pembaruan otomatis saat pengguna kembali ke tab
+    staleTime: 30000,
   });
 
   const markAsRead = useMutation({

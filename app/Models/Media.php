@@ -78,7 +78,7 @@ class Media extends Model
 
         return URL::temporarySignedRoute(
             'media.download',
-            now()->addHours(2),
+            now()->addHours(12),
             ['media' => $this->id]
         );
     }

@@ -14,7 +14,6 @@ class ComplaintAssignment extends Model
     protected $fillable = [
         'complaint_id',
         'technician_id',
-        'assigned_team',
         'assigned_by_id',
         'assigned_by_role',
         'is_manual_assignment',
@@ -40,6 +39,11 @@ class ComplaintAssignment extends Model
     public function complaint(): BelongsTo
     {
         return $this->belongsTo(Complaint::class);
+    }
+
+    public function setAssignedTeamAttribute($value): void
+    {
+        // Kolom fisik assigned_team tidak ada pada tabel complaint_assignments
     }
 
     public function technician(): BelongsTo

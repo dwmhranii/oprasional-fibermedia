@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import {
   User,
   Team,
@@ -14,6 +14,8 @@ import {
   AccentPreset,
   AccentThemeConfig,
   CollectorCustomerVisit,
+  UserRole,
+  PwaNotificationItem,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -28,45 +30,68 @@ import {
   INITIAL_KPI_SALES,
   INITIAL_COLLECTOR_VISITS,
 } from '../data/mockData';
-import { evaluateGeofence, calculateDistanceMeters } from '../utils/geo';
+import {
+  useIdleTimeout,
+  isIdleExpired,
+  recordUserActivity,
+  clearUserActivity,
+  IDLE_TIMEOUT_MESSAGE,
+} from '../../shared/hooks/useIdleTimeout';
+
+const FIELD_TOKEN_KEY = 'fmp_field_token';
+const FIELD_USER_KEY = 'fmp_field_user';
+const FIELD_ACTIVITY_KEY = 'fmp_field_last_activity_at';
+import { evaluateGeofence, calculateDistanceMeters, TICKET_LOCATION_TOLERANCE_METERS } from '../utils/geo';
 import {
   getOfflineQueue,
   addToOutbox,
   removeSyncedAction,
   markActionStatus,
 } from '../utils/outbox';
+import {
+  detectClientDevice,
+  detectClientPublicIp,
+  getOrGenerateDeviceUuid,
+} from '../../shared/utils/clientDetector';
+import {
+  subscribeToPush,
+  sendTestPushNotification,
+  getNotificationPermission,
+  showLocalNotification,
+} from '../utils/pwaNotification';
+import { MESSAGES } from '../../shared/i18n/id';
 
 export const ISP_ACCENT_PRESETS: AccentThemeConfig[] = [
   {
-    id: 'cyan',
-    name: 'Navy Cyan Fiber',
-    subtitle: 'Electric Cyan & Biru Optik (Default)',
-    primaryHex: '#06b6d4',
-    secondaryHex: '#38bdf8',
-    glowRgba: 'rgba(6, 182, 212, 0.24)',
-    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35',
-    buttonClass: 'bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-slate-950 shadow-cyan-500/20',
-    textClass: 'text-cyan-400',
-    borderClass: 'border-cyan-500/40',
-    ringClass: 'ring-cyan-500/30',
+    id: 'red',
+    name: 'Crimson Red',
+    subtitle: 'Merah Laser Optik Lapangan',
+    primaryHex: '#ef4444',
+    secondaryHex: '#f87171',
+    glowRgba: 'rgba(239, 68, 68, 0.25)',
+    badgeClass: 'bg-red-500/15 text-red-300 border-red-500/35',
+    buttonClass: 'bg-gradient-to-r from-red-600 to-rose-500 hover:from-red-500 hover:to-rose-400 text-white shadow-red-500/25',
+    textClass: 'text-red-400',
+    borderClass: 'border-red-500/40',
+    ringClass: 'ring-red-500/30',
   },
   {
-    id: 'cobalt',
-    name: 'Cobalt Telecom',
-    subtitle: 'Deep Royal & Carrier Blue',
-    primaryHex: '#3b82f6',
-    secondaryHex: '#60a5fa',
-    glowRgba: 'rgba(59, 130, 246, 0.26)',
-    badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/35',
-    buttonClass: 'bg-gradient-to-r from-blue-600 to-indigo-500 hover:from-blue-500 hover:to-indigo-400 text-white shadow-blue-500/25',
-    textClass: 'text-blue-400',
-    borderClass: 'border-blue-500/40',
-    ringClass: 'ring-blue-500/30',
+    id: 'amber',
+    name: 'Solar Amber',
+    subtitle: 'Oranye Keamanan Lapangan',
+    primaryHex: '#f97316',
+    secondaryHex: '#fbbf24',
+    glowRgba: 'rgba(249, 115, 22, 0.25)',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+    buttonClass: 'bg-gradient-to-r from-amber-500 to-orange-400 hover:from-amber-400 hover:to-orange-300 text-slate-950 shadow-amber-500/20',
+    textClass: 'text-amber-400',
+    borderClass: 'border-amber-500/40',
+    ringClass: 'ring-amber-500/30',
   },
   {
     id: 'emerald',
     name: 'Emerald PON',
-    subtitle: 'GPON Optical Signal Green',
+    subtitle: 'Hijau Sinyal Optik GPON',
     primaryHex: '#10b981',
     secondaryHex: '#34d399',
     glowRgba: 'rgba(16, 185, 129, 0.22)',
@@ -77,30 +102,30 @@ export const ISP_ACCENT_PRESETS: AccentThemeConfig[] = [
     ringClass: 'ring-emerald-500/30',
   },
   {
-    id: 'indigo',
-    name: 'Quantum Indigo',
-    subtitle: 'Core Backbone Violet-Blue',
-    primaryHex: '#6366f1',
-    secondaryHex: '#818cf8',
-    glowRgba: 'rgba(99, 102, 241, 0.25)',
-    badgeClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35',
-    buttonClass: 'bg-gradient-to-r from-indigo-500 to-violet-500 hover:from-indigo-400 hover:to-violet-400 text-white shadow-indigo-500/25',
-    textClass: 'text-indigo-400',
-    borderClass: 'border-indigo-500/40',
-    ringClass: 'ring-indigo-500/30',
+    id: 'cobalt',
+    name: 'Cobalt Telecom',
+    subtitle: 'Biru Telekomunikasi Carrier',
+    primaryHex: '#2563eb',
+    secondaryHex: '#60a5fa',
+    glowRgba: 'rgba(37, 99, 235, 0.26)',
+    badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/35',
+    buttonClass: 'bg-gradient-to-r from-blue-600 to-indigo-500 hover:from-blue-500 hover:to-indigo-400 text-white shadow-blue-500/25',
+    textClass: 'text-blue-400',
+    borderClass: 'border-blue-500/40',
+    ringClass: 'ring-blue-500/30',
   },
   {
-    id: 'amber',
-    name: 'Solar Field Amber',
-    subtitle: 'High-Contrast Field Safety Gold',
-    primaryHex: '#f59e0b',
-    secondaryHex: '#fbbf24',
-    glowRgba: 'rgba(245, 158, 11, 0.22)',
-    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
-    buttonClass: 'bg-gradient-to-r from-amber-500 to-orange-400 hover:from-amber-400 hover:to-orange-300 text-slate-950 shadow-amber-500/20',
-    textClass: 'text-amber-400',
-    borderClass: 'border-amber-500/40',
-    ringClass: 'ring-amber-500/30',
+    id: 'purple',
+    name: 'Quantum Violet',
+    subtitle: 'Ungu Spektrum Backbone Inti',
+    primaryHex: '#8b5cf6',
+    secondaryHex: '#c084fc',
+    glowRgba: 'rgba(139, 92, 246, 0.25)',
+    badgeClass: 'bg-purple-500/15 text-purple-300 border-purple-500/35',
+    buttonClass: 'bg-gradient-to-r from-purple-600 to-violet-500 hover:from-purple-500 hover:to-violet-400 text-white shadow-purple-500/25',
+    textClass: 'text-purple-400',
+    borderClass: 'border-purple-500/40',
+    ringClass: 'ring-purple-500/30',
   },
 ];
 
@@ -110,11 +135,22 @@ interface AppContextType {
   token: string | null;
   deviceUuid: string;
   login: (loginInput: string, pass: string, rememberMe?: boolean) => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
+  logout: (reason?: string) => void;
+  logoutReason: string | null;
+  clearLogoutReason: () => void;
+  updateUserProfile: (name: string, phone: string) => Promise<{ success: boolean; message: string }>;
+  updateUserPassword: (currentPassword: string, newPassword: string, confirmPassword: string) => Promise<{ success: boolean; message: string }>;
   allUsers: User[];
   teams: Team[];
   office: OfficeLocation;
+  officeLocations: OfficeLocation[];
   setOffice: React.Dispatch<React.SetStateAction<OfficeLocation>>;
+  shiftSettings: {
+    shift_enabled: boolean;
+    shift_start_time: string;
+    shift_end_time: string;
+    shift_late_tolerance_minutes: number;
+  };
   dispatchSettings: DispatchSettings;
   setDispatchSettings: React.Dispatch<React.SetStateAction<DispatchSettings>>;
 
@@ -126,8 +162,10 @@ interface AppContextType {
   accentConfig: AccentThemeConfig;
   allAccentPresets: AccentThemeConfig[];
 
-  // Simulated Location & Office Wi-Fi Controls (PRD v1.2 Section 6)
+  // Location & Office Wi-Fi Controls
   currentGps: { lat: number; lng: number; accuracy: number };
+  hasRealGps: boolean;
+  gpsAccuracyToleranceMeters: number;
   gpsSimulationMode:
     | 'office_valid'
     | 'office_boundary'
@@ -156,6 +194,7 @@ interface AppContextType {
 
   // Work Orders (Field Tickets & BAST Non-Certificate)
   workOrders: WorkOrder[];
+  refreshWorkOrders: () => Promise<void>;
   acceptTicket: (ticketId: number) => Promise<{ success: boolean; message: string }>;
   updateTicketStatus: (ticketId: number, status: TicketStatus) => Promise<void>;
   submitPhase1: (
@@ -165,11 +204,14 @@ interface AppContextType {
   submitPhase2: (
     ticketId: number,
     selfieUrl: string,
-    selfieHash: string
+    selfieHash: string,
+    targetUserId?: number
   ) => Promise<{ success: boolean; message: string }>;
   waivePhase2: (ticketId: number, targetUserId: number, reason: string) => Promise<void>;
   closeTicket: (ticketId: number, adminRating?: number, ratingNote?: string) => Promise<void>;
   rejectBastByAdmin: (ticketId: number, rejectReason: string) => Promise<void>;
+  approveTicketByQa: (ticketId: number, type?: 'psb' | 'complaint', note?: string) => Promise<{ success: boolean; message: string }>;
+  reworkTicketByQa: (ticketId: number, type?: 'psb' | 'complaint', reason?: string) => Promise<{ success: boolean; message: string }>;
   togglePauseSlaByAdmin: (ticketId: number, reason: string) => Promise<void>;
   assignTicketManual: (ticketId: number, teamId: number, reason: string) => Promise<void>;
   runDispatchQueue: () => void;
@@ -178,6 +220,10 @@ interface AppContextType {
   salesSubmissions: PsbSubmission[];
   submitPsb: (
     sub: Omit<PsbSubmission, 'id' | 'submission_code' | 'sales_id' | 'sales_name' | 'created_at' | 'status'>
+  ) => Promise<{ success: boolean; message: string }>;
+  updatePsb: (
+    submissionId: string,
+    sub: Partial<PsbSubmission>
   ) => Promise<{ success: boolean; message: string }>;
   checkDuplicateSales: (
     phone: string,
@@ -206,6 +252,17 @@ interface AppContextType {
   // Notification Toast
   toastMessage: string | null;
   showToast: (msg: string) => void;
+
+  // Web Push Notifications & In-App Notification Center
+  pushPermission: NotificationPermission | 'unsupported';
+  subscribePush: () => Promise<{ success: boolean; message: string }>;
+  testPush: () => Promise<{ success: boolean; message: string }>;
+  notifications: PwaNotificationItem[];
+  unreadNotificationCount: number;
+  isLoadingNotifications: boolean;
+  refreshNotifications: () => Promise<void>;
+  markNotificationAsRead: (id: string) => Promise<void>;
+  markAllNotificationsAsRead: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -217,22 +274,30 @@ export const maskNik = (rawNik: string): string => {
 };
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [deviceUuid] = useState<string>(() => {
-    let saved = localStorage.getItem('fmp_device_uuid');
-    if (!saved) {
-      saved = 'DEV-' + Math.random().toString(36).substring(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
-      localStorage.setItem('fmp_device_uuid', saved);
+  const [deviceUuid] = useState<string>(() => getOrGenerateDeviceUuid());
+  const [initialIdleExpired] = useState<boolean>(() => {
+    if (localStorage.getItem(FIELD_TOKEN_KEY) && isIdleExpired(FIELD_ACTIVITY_KEY)) {
+      localStorage.removeItem(FIELD_TOKEN_KEY);
+      localStorage.removeItem(FIELD_USER_KEY);
+      clearUserActivity(FIELD_ACTIVITY_KEY);
+      return true;
     }
-    return saved;
+    return false;
   });
 
+  const [logoutReason, setLogoutReason] = useState<string | null>(() =>
+    initialIdleExpired ? IDLE_TIMEOUT_MESSAGE : null
+  );
+
+  const clearLogoutReason = useCallback(() => setLogoutReason(null), []);
+
   const [token, setToken] = useState<string | null>(() => {
-    return localStorage.getItem('fmp_field_token');
+    return localStorage.getItem(FIELD_TOKEN_KEY);
   });
 
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const savedToken = localStorage.getItem('fmp_field_token');
-    const savedUser = localStorage.getItem('fmp_field_user');
+    const savedToken = localStorage.getItem(FIELD_TOKEN_KEY);
+    const savedUser = localStorage.getItem(FIELD_USER_KEY);
     if (savedToken && savedUser) {
       try {
         return JSON.parse(savedUser);
@@ -248,6 +313,55 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [office, setOffice] = useState<OfficeLocation>(INITIAL_OFFICE);
   const [dispatchSettings, setDispatchSettings] = useState<DispatchSettings>(INITIAL_DISPATCH_SETTINGS);
 
+  // Push Notifications & In-App Notification Center State & Handlers
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() => getNotificationPermission());
+  const previousWorkOrderIdsRef = useRef<Set<number | string> | null>(null);
+  const knownNotificationIdsRef = useRef<Set<string> | null>(null);
+  const alertedTicketIdsRef = useRef<Set<string>>(new Set());
+  const [notifications, setNotifications] = useState<PwaNotificationItem[]>([]);
+  const [isLoadingNotifications, setIsLoadingNotifications] = useState<boolean>(false);
+
+  const subscribePush = async () => {
+    const res = await subscribeToPush(token);
+    setPushPermission(getNotificationPermission());
+    if (res.success) showToast(res.message);
+    return res;
+  };
+
+  const testPush = async () => {
+    const res = await sendTestPushNotification(token);
+    showToast(res.message);
+    return res;
+  };
+
+  // Sinkronkan permission bila pengguna mengubah izin di pengaturan browser
+  useEffect(() => {
+    const syncPermission = () => setPushPermission(getNotificationPermission());
+    window.addEventListener('focus', syncPermission);
+    document.addEventListener('visibilitychange', syncPermission);
+    return () => {
+      window.removeEventListener('focus', syncPermission);
+      document.removeEventListener('visibilitychange', syncPermission);
+    };
+  }, []);
+
+  // Reset daftar notifikasi saat user berganti / logout
+  useEffect(() => {
+    knownNotificationIdsRef.current = null;
+    alertedTicketIdsRef.current.clear();
+    if (!token || !currentUser) {
+      setNotifications([]);
+    }
+  }, [token, currentUser?.id]);
+
+  // Otomatis daftarkan perangkat ke Web Push jika izin notifikasi sudah granted
+  useEffect(() => {
+    if (!token || !currentUser) return;
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      subscribeToPush(token).catch(() => {});
+    }
+  }, [token, currentUser?.id]);
+
   // Theme Mode & 5 Accent Presets
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem('fm_isp_theme_mode');
@@ -255,8 +369,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   });
 
   const [accentPreset, setAccentPresetState] = useState<AccentPreset>(() => {
-    const saved = localStorage.getItem('fm_isp_accent_preset') as AccentPreset | null;
-    return saved && ISP_ACCENT_PRESETS.some((p) => p.id === saved) ? saved : 'cyan';
+    let saved = localStorage.getItem('fm_isp_accent_preset') as AccentPreset | null;
+    if (saved === 'cyan') saved = 'cobalt';
+    if (saved === 'indigo') saved = 'purple';
+    return saved && ISP_ACCENT_PRESETS.some((p) => p.id === saved) ? saved : 'amber';
   });
 
   const setThemeMode = (mode: ThemeMode) => {
@@ -265,12 +381,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const setAccentPreset = (preset: AccentPreset) => {
-    setAccentPresetState(preset);
-    localStorage.setItem('fm_isp_accent_preset', preset);
+    let normalized = preset;
+    if (preset === 'cyan') normalized = 'cobalt';
+    if (preset === 'indigo') normalized = 'purple';
+    setAccentPresetState(normalized);
+    localStorage.setItem('fm_isp_accent_preset', normalized);
   };
 
   const accentConfig =
-    ISP_ACCENT_PRESETS.find((p) => p.id === accentPreset) || ISP_ACCENT_PRESETS[0];
+    ISP_ACCENT_PRESETS.find((p) => p.id === accentPreset) ||
+    (accentPreset === 'cyan' ? ISP_ACCENT_PRESETS.find((p) => p.id === 'cobalt') : null) ||
+    (accentPreset === 'indigo' ? ISP_ACCENT_PRESETS.find((p) => p.id === 'purple') : null) ||
+    ISP_ACCENT_PRESETS[0];
 
   useEffect(() => {
     const root = document.documentElement;
@@ -295,7 +417,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setTimeout(() => setToastMessage(null), 3800);
   };
 
-  // GPS Simulation Modes
+  // GPS Mode: selalu gunakan GPS fisik perangkat secara bawaan
+  const [officeLocations, setOfficeLocations] = useState<OfficeLocation[]>([]);
+  const [shiftSettings, setShiftSettings] = useState<{
+    shift_enabled: boolean;
+    shift_start_time: string;
+    shift_end_time: string;
+    shift_late_tolerance_minutes: number;
+  }>({
+    shift_enabled: false,
+    shift_start_time: '08:00',
+    shift_end_time: '17:00',
+    shift_late_tolerance_minutes: 0,
+  });
+  const [gpsAccuracyToleranceMeters, setGpsAccuracyToleranceMeters] = useState<number>(100);
+
   const [gpsSimulationMode, setGpsSimulationMode] = useState<
     | 'office_valid'
     | 'office_boundary'
@@ -305,74 +441,124 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     | 'customer_outside'
     | 'suspicious_jitter'
     | 'real_device'
-  >('office_valid');
+  >('real_device');
 
   const [currentGps, setCurrentGps] = useState<{ lat: number; lng: number; accuracy: number }>({
-    lat: INITIAL_OFFICE.latitude + 0.00008,
-    lng: INITIAL_OFFICE.longitude + 0.00005,
-    accuracy: 8,
+    lat: 0,
+    lng: 0,
+    accuracy: 9999,
   });
 
+  const hasRealGps = currentGps.lat !== 0 || currentGps.lng !== 0;
+
+  const workOrdersRef = React.useRef<WorkOrder[]>(INITIAL_WORK_ORDERS);
+
   useEffect(() => {
+    let cancelled = false;
+    const activeOffice = officeLocations[0] || office;
+    const baseLat = Number(office.latitude || activeOffice.latitude || INITIAL_OFFICE.latitude);
+    const baseLng = Number(office.longitude || activeOffice.longitude || INITIAL_OFFICE.longitude);
+    const radiusM = Number(office.radius_meters || activeOffice.radius_meters || 50);
+
+    // Cari koordinat pelanggan dari work order aktif untuk simulasi rumah pelanggan
+    const activeWoWithCoords = workOrdersRef.current.find(
+      (w) => typeof w.customer_lat === 'number' && typeof w.customer_lng === 'number' && (w.customer_lat !== 0 || w.customer_lng !== 0)
+    );
+    const custLat = activeWoWithCoords?.customer_lat ?? -8.1145;
+    const custLng = activeWoWithCoords?.customer_lng ?? 112.642;
+
     if (gpsSimulationMode === 'office_valid') {
+      // ~10-12m di dalam titik kantor aktif (pasti sah)
       setCurrentGps({
-        lat: office.latitude + 0.00008,
-        lng: office.longitude + 0.00005,
+        lat: baseLat + 0.00008,
+        lng: baseLng + 0.00005,
         accuracy: 8,
       });
     } else if (gpsSimulationMode === 'office_boundary') {
+      // Mendekati batas radius kantor (~80% dari radius)
+      const degOffset = (Math.max(10, radiusM * 0.8) / 111320);
       setCurrentGps({
-        lat: office.latitude + 0.00035,
-        lng: office.longitude + 0.0001,
+        lat: baseLat + degOffset,
+        lng: baseLng + 0.00002,
         accuracy: 12,
       });
     } else if (gpsSimulationMode === 'office_outside') {
+      // Di luar radius kantor (radius + 130m, minimal 180m)
+      const outsideMeters = Math.max(180, radiusM + 130);
+      const degOffset = outsideMeters / 111320;
       setCurrentGps({
-        lat: office.latitude + 0.0015,
-        lng: office.longitude + 0.0012,
+        lat: baseLat + degOffset,
+        lng: baseLng + 0.0002,
         accuracy: 10,
       });
     } else if (gpsSimulationMode === 'low_accuracy') {
       setCurrentGps({
-        lat: office.latitude + 0.0002,
-        lng: office.longitude + 0.0002,
+        lat: baseLat + 0.00015,
+        lng: baseLng + 0.00015,
         accuracy: 45, // indoor GPS drift 20-50m per PRD Section 6
       });
     } else if (gpsSimulationMode === 'customer_valid') {
+      // ~6m dari lokasi rumah pelanggan aktif
       setCurrentGps({
-        lat: -6.24421,
-        lng: 106.79352,
-        accuracy: 9,
+        lat: custLat + 0.00004,
+        lng: custLng + 0.00003,
+        accuracy: 6,
       });
     } else if (gpsSimulationMode === 'customer_outside') {
       setCurrentGps({
-        lat: -6.248,
-        lng: 106.8,
+        lat: custLat + 0.0045,
+        lng: custLng + 0.0045,
         accuracy: 10,
       });
     } else if (gpsSimulationMode === 'suspicious_jitter') {
       setCurrentGps({
-        lat: -6.24,
-        lng: 106.81,
-        accuracy: 10, // exact round integer + simulated micro-jitter
+        lat: custLat + 0.0001,
+        lng: custLng + 0.0001,
+        accuracy: 10,
       });
-    } else if (gpsSimulationMode === 'real_device' && navigator.geolocation) {
+    } else if (gpsSimulationMode === 'real_device' && typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          if (cancelled) return;
           setCurrentGps({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy || 15,
+            accuracy: Math.round(pos.coords.accuracy || 15),
           });
         },
         () => {
-          showToast('GPS fisik tidak tersedia, kembali ke mode simulasi.');
-          setGpsSimulationMode('office_valid');
+          if (cancelled) return;
+          showToast('GPS fisik belum aktif atau izin lokasi ditolak. Aktifkan lokasi perangkat atau pilih mode Simulator di Profil.');
         },
-        { enableHighAccuracy: true, timeout: 6000 }
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
       );
     }
-  }, [gpsSimulationMode, office]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [gpsSimulationMode]);
+
+  // Pilih kantor terdekat secara dinamis setiap kali daftar kantor atau GPS perangkat berubah
+  useEffect(() => {
+    if (officeLocations.length === 0) return;
+    if (!hasRealGps) {
+      setOffice(officeLocations[0]);
+      return;
+    }
+    let nearest = officeLocations[0];
+    let minDistance = Infinity;
+    for (const off of officeLocations) {
+      if (off.latitude && off.longitude) {
+        const dist = calculateDistanceMeters(currentGps.lat, currentGps.lng, Number(off.latitude), Number(off.longitude));
+        if (dist < minDistance) {
+          minDistance = dist;
+          nearest = off;
+        }
+      }
+    }
+    setOffice(nearest);
+  }, [officeLocations, currentGps.lat, currentGps.lng, hasRealGps]);
 
   const setCustomGps = (
     latOrCoords: { lat: number; lng: number; accuracy: number } | number,
@@ -390,12 +576,162 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
-  // PWA Sanctum Login & Logout (PRD Final v1.2)
-  const logout = () => {
-    localStorage.removeItem('fmp_field_token');
-    localStorage.removeItem('fmp_field_user');
-    setToken(null);
-    setCurrentUser(null);
+  // PWA Sanctum Login & Logout (PRD Final v1.2 + Auto Logout 2 Jam Tanpa Interaksi)
+  const logout = useCallback(
+    (reason?: string) => {
+      const currentToken = localStorage.getItem(FIELD_TOKEN_KEY) || token;
+      if (currentToken && !currentToken.startsWith('snc_offline_') && navigator.onLine) {
+        fetch('/api/logout', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${currentToken}`,
+            'X-Client-Type': 'pwa',
+          },
+        }).catch(() => {});
+      }
+      localStorage.removeItem(FIELD_TOKEN_KEY);
+      localStorage.removeItem(FIELD_USER_KEY);
+      clearUserActivity(FIELD_ACTIVITY_KEY);
+      setToken(null);
+      setCurrentUser(null);
+      setLogoutReason(typeof reason === 'string' && reason.length > 0 ? reason : null);
+    },
+    [token]
+  );
+
+  // Pantau aktivitas pengguna PWA: auto-logout otomatis setelah 2 jam tanpa interaksi
+  useIdleTimeout({
+    isAuthenticated: Boolean(token && currentUser),
+    activityKey: FIELD_ACTIVITY_KEY,
+    tokenKey: FIELD_TOKEN_KEY,
+    onTimeout: () => {
+      logout(IDLE_TIMEOUT_MESSAGE);
+    },
+    onHeartbeat: async () => {
+      if (token && !token.startsWith('snc_offline_') && navigator.onLine) {
+        await fetch('/api/auth/heartbeat', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+        });
+      }
+    },
+  });
+
+  // Update Profile Information (Nama & Nomor Telepon)
+  const updateUserProfile = async (
+    name: string,
+    phone: string
+  ): Promise<{ success: boolean; message: string }> => {
+    if (!name || name.trim().length === 0) {
+      return { success: false, message: 'Nama lengkap wajib diisi.' };
+    }
+
+    try {
+      if (token && isOnline) {
+        const resp = await fetch('/api/user/profile', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+          body: JSON.stringify({ name: name.trim(), phone: phone.trim() }),
+        });
+
+        const json = await resp.json();
+        if (resp.ok && json.success) {
+          const updatedUser: User = {
+            ...currentUser!,
+            name: name.trim(),
+            phone: phone.trim(),
+          };
+          setCurrentUser(updatedUser);
+          localStorage.setItem('fmp_field_user', JSON.stringify(updatedUser));
+          showToast('Profil pengguna berhasil diperbarui.');
+          return { success: true, message: 'Profil pengguna berhasil diperbarui.' };
+        } else {
+          return { success: false, message: json.message || 'Gagal memperbarui profil pengguna.' };
+        }
+      } else {
+        // Fallback Luring
+        const updatedUser: User = {
+          ...currentUser!,
+          name: name.trim(),
+          phone: phone.trim(),
+        };
+        setCurrentUser(updatedUser);
+        localStorage.setItem('fmp_field_user', JSON.stringify(updatedUser));
+        showToast('Profil disimpan secara lokal (Luring).');
+        return { success: true, message: 'Profil disimpan secara lokal (Luring).' };
+      }
+    } catch (err: any) {
+      const updatedUser: User = {
+        ...currentUser!,
+        name: name.trim(),
+        phone: phone.trim(),
+      };
+      setCurrentUser(updatedUser);
+      localStorage.setItem('fmp_field_user', JSON.stringify(updatedUser));
+      showToast('Profil disimpan secara lokal.');
+      return { success: true, message: 'Profil berhasil diperbarui secara lokal.' };
+    }
+  };
+
+  // Change User Password (Kata Sandi)
+  const updateUserPassword = async (
+    currentPassword: string,
+    newPassword: string,
+    confirmPassword: string
+  ): Promise<{ success: boolean; message: string }> => {
+    if (!currentPassword) {
+      return { success: false, message: 'Kata sandi saat ini wajib diisi.' };
+    }
+    if (!newPassword || newPassword.length < 8) {
+      return { success: false, message: 'Kata sandi baru minimal 8 karakter.' };
+    }
+    if (newPassword !== confirmPassword) {
+      return { success: false, message: 'Konfirmasi kata sandi tidak cocok.' };
+    }
+
+    try {
+      if (token && isOnline) {
+        const resp = await fetch('/api/user/password', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+          body: JSON.stringify({
+            current_password: currentPassword,
+            new_password: newPassword,
+            new_password_confirmation: confirmPassword,
+          }),
+        });
+
+        const json = await resp.json();
+        if (resp.ok && json.success) {
+          showToast('Kata sandi berhasil diperbarui.');
+          return { success: true, message: 'Kata sandi berhasil diperbarui.' };
+        } else {
+          return {
+            success: false,
+            message: json.message || 'Kata sandi saat ini tidak cocok atau validasi gagal.',
+          };
+        }
+      } else {
+        return { success: false, message: 'Pembaruan kata sandi memerlukan jaringan online.' };
+      }
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Gagal menghubungi server untuk ubah kata sandi.' };
+    }
   };
 
   const login = async (
@@ -404,6 +740,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     rememberMe: boolean = true
   ): Promise<{ success: boolean; error?: string }> => {
     try {
+      const devInfo = await detectClientDevice();
       const response = await fetch('/api/login', {
         method: 'POST',
         headers: {
@@ -411,39 +748,58 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           'X-Client-Type': 'pwa',
           Accept: 'application/json',
         },
+        signal: AbortSignal.timeout(20000),
         body: JSON.stringify({
           login: loginInput.trim(),
           password: pass,
-          device_uuid: deviceUuid,
-          device_platform: navigator.userAgent.includes('Android')
-            ? 'Android'
-            : navigator.userAgent.includes('iPhone')
-            ? 'iOS'
-            : 'Web PWA',
-          device_model: navigator.userAgent.substring(0, 50),
+          device_uuid: devInfo.deviceUuid,
+          device_label: devInfo.label,
+          device_model: devInfo.model,
+          device_platform: devInfo.platform,
           client_type: 'pwa',
         }),
       });
 
-      const resJson = await response.json();
+      const rawText = await response.text();
+      let resJson: any = null;
+      try {
+        resJson = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        resJson = null;
+      }
 
-      if (response.ok && resJson.success) {
+      if (response.ok && resJson?.success) {
         const payload = resJson.data ?? resJson;
         const authToken = payload.token || payload.access_token;
         const bUser = payload.user;
 
         if (authToken && bUser) {
-          const rawRole = (bUser.role || bUser.roles?.[0] || 'teknisi').toLowerCase();
-          const mappedRole: UserRole =
-            rawRole.includes('sales')
-              ? 'sales'
-              : rawRole.includes('collector')
-              ? 'collector'
-              : rawRole.includes('superadmin')
-              ? 'superadmin'
-              : rawRole.includes('admin')
-              ? 'admin'
-              : 'teknisi';
+          const rawRole = (
+            bUser.role ||
+            (Array.isArray(bUser.roles)
+              ? (typeof bUser.roles[0] === 'string' ? bUser.roles[0] : bUser.roles[0]?.name)
+              : '') ||
+            'teknisi'
+          ).toLowerCase();
+          const isQaUser =
+            rawRole.includes('qa') ||
+            rawRole.includes('pic') ||
+            (Array.isArray(bUser.roles) &&
+              bUser.roles.some((r: any) => {
+                const name = (typeof r === 'string' ? r : r?.name || '').toLowerCase();
+                return name.includes('qa') || name.includes('pic');
+              }));
+          const mappedRole: UserRole = isQaUser
+            ? 'qa'
+            : rawRole.includes('sales')
+            ? 'sales'
+            : rawRole.includes('collector')
+            ? 'collector'
+            : rawRole.includes('superadmin')
+            ? 'superadmin'
+            : rawRole.includes('admin')
+            ? 'admin'
+            : 'teknisi';
 
           const matchedMock = INITIAL_USERS.find(
             (u) => u.email.toLowerCase() === bUser.email?.toLowerCase() || u.id === bUser.id
@@ -461,23 +817,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             avatar:
               matchedMock?.avatar ||
               `https://ui-avatars.com/api/?name=${encodeURIComponent(bUser.name)}&background=0284c7&color=fff`,
-            device_uuid: deviceUuid,
-            device_model: navigator.userAgent.includes('Android')
-              ? 'Android Device'
-              : navigator.userAgent.includes('iPhone')
-              ? 'Apple iPhone'
-              : 'Field Workstation',
+            device_uuid: devInfo.deviceUuid,
+            device_model: devInfo.label,
             device_approved: true,
             sanctum_token_preview: authToken.substring(0, 16) + '...',
-            sanctum_expires_in_hours: 12,
+            sanctum_expires_in_hours: 2,
             registered_devices_count: 1,
           };
 
+          recordUserActivity(FIELD_ACTIVITY_KEY);
+          setLogoutReason(null);
           setToken(authToken);
           setCurrentUser(mappedUser);
           if (rememberMe) {
-            localStorage.setItem('fmp_field_token', authToken);
-            localStorage.setItem('fmp_field_user', JSON.stringify(mappedUser));
+            localStorage.setItem(FIELD_TOKEN_KEY, authToken);
+            localStorage.setItem(FIELD_USER_KEY, JSON.stringify(mappedUser));
           }
           return { success: true };
         }
@@ -485,9 +839,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       return {
         success: false,
-        error: resJson?.message || 'Kredensial login tidak sesuai atau akun tidak aktif.',
+        error:
+          response.status >= 500
+            ? resJson?.message && resJson.message !== 'Server Error'
+              ? resJson.message
+              : MESSAGES.errorGeneric
+            : resJson?.message || MESSAGES.loginInvalidCredentials,
       };
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        return {
+          success: false,
+          error: MESSAGES.loginServerTimeout,
+        };
+      }
+
       const cleanInput = loginInput.trim().toLowerCase();
       const fallbackUser = INITIAL_USERS.find(
         (u) =>
@@ -503,29 +869,43 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         const dummyToken = 'snc_offline_' + Math.random().toString(36).substring(2, 12);
         const mappedUser: User = {
           ...fallbackUser,
-          device_uuid: deviceUuid,
+          device_uuid: getOrGenerateDeviceUuid(),
           sanctum_token_preview: dummyToken.substring(0, 16) + '...',
-          sanctum_expires_in_hours: 12,
+          sanctum_expires_in_hours: 2,
         };
+        recordUserActivity(FIELD_ACTIVITY_KEY);
+        setLogoutReason(null);
         setToken(dummyToken);
         setCurrentUser(mappedUser);
         if (rememberMe) {
-          localStorage.setItem('fmp_field_token', dummyToken);
-          localStorage.setItem('fmp_field_user', JSON.stringify(mappedUser));
+          localStorage.setItem(FIELD_TOKEN_KEY, dummyToken);
+          localStorage.setItem(FIELD_USER_KEY, JSON.stringify(mappedUser));
         }
         return { success: true };
       }
 
       return {
         success: false,
-        error: 'Koneksi ke server gagal. Periksa jaringan Anda.',
+        error: MESSAGES.loginConnectionFailed,
       };
     }
   };
 
   // Attendances State (Mulai kosong, disinkronkan langsung dari server database)
   const [attendances, setAttendances] = useState<DailyAttendance[]>([]);
-  const todayStr = new Date().toISOString().split('T')[0];
+
+  // Helper: Ambil tanggal kerja hari ini sesuai zona waktu Asia/Jakarta (WIB)
+  const getTodayWibDate = (): string => {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  };
+
+  const [currentWorkDate, setCurrentWorkDate] = useState<string>(getTodayWibDate());
+  const todayStr = currentWorkDate;
 
   const todayAttendance = attendances.find(
     (a) => currentUser && a.user_id === currentUser.id && a.work_date === todayStr
@@ -547,24 +927,52 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         });
 
         if (resp.status === 401) {
-          logout();
+          logout('Sesi Anda telah berakhir. Silakan login kembali.');
           return;
         }
 
         if (resp.ok) {
           const json = await resp.json();
           if (json.success && json.data && isMounted) {
-            const { attendance, offices } = json.data;
+            const { attendance, offices, shift_settings, gps_accuracy_tolerance_meters } = json.data;
+            if (typeof gps_accuracy_tolerance_meters === 'number') {
+              setGpsAccuracyToleranceMeters(Math.max(0, gps_accuracy_tolerance_meters));
+            }
+            if (shift_settings) {
+              setShiftSettings({
+                shift_enabled: Boolean(shift_settings.shift_enabled),
+                shift_start_time: String(shift_settings.shift_start_time || '08:00'),
+                shift_end_time: String(shift_settings.shift_end_time || '17:00'),
+                shift_late_tolerance_minutes: Number(shift_settings.shift_late_tolerance_minutes ?? 0),
+              });
+            }
             if (offices && offices.length > 0) {
-              const matchedOffice = offices.find((o: any) => o.id === 2) || offices[0];
-              setOffice((prev) => ({
-                ...prev,
-                id: matchedOffice.id,
-                name: matchedOffice.name,
-                latitude: matchedOffice.latitude,
-                longitude: matchedOffice.longitude,
-                radius_meters: matchedOffice.radius_meters,
+              const mappedOffices: OfficeLocation[] = offices.map((o: any) => ({
+                id: o.id,
+                name: o.name,
+                latitude: Number(o.latitude),
+                longitude: Number(o.longitude),
+                radius_meters: Number(o.radius_meters || 50),
+                valid_wifi_ips: o.valid_wifi_ips || [],
+                wifi_incident_active: Boolean(o.wifi_incident_active),
               }));
+              setOfficeLocations(mappedOffices);
+
+              // Cari kantor terdekat secara dinamis sesuai koordinat pengguna
+              let nearestOffice = mappedOffices[0];
+              if (currentGps.lat !== 0 || currentGps.lng !== 0) {
+                let minDistance = Infinity;
+                for (const off of mappedOffices) {
+                  if (off.latitude && off.longitude) {
+                    const dist = calculateDistanceMeters(currentGps.lat, currentGps.lng, Number(off.latitude), Number(off.longitude));
+                    if (dist < minDistance) {
+                      minDistance = dist;
+                      nearestOffice = off;
+                    }
+                  }
+                }
+              }
+              setOffice(nearestOffice);
             }
             if (attendance) {
               const formatIso = (val?: string | null) => {
@@ -573,10 +981,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 return new Date(`${todayStr}T${val.length === 5 ? val + ':00' : val}`).toISOString();
               };
 
+              const normalizedWorkDate = attendance.work_date
+                ? (attendance.work_date.includes('T') || attendance.work_date.includes(' ')
+                    ? new Date(attendance.work_date).toLocaleDateString('en-CA')
+                    : attendance.work_date)
+                : todayStr;
+
               const mappedAtt: DailyAttendance = {
                 id: `att-db-${attendance.id}`,
                 user_id: currentUser.id,
-                work_date: attendance.work_date || todayStr,
+                work_date: normalizedWorkDate || todayStr,
                 status: attendance.status || 'hadir',
                 attendance_channel: attendance.status === 'field_checkin' ? 'field' : 'office',
                 check_in_at: formatIso(attendance.check_in_at),
@@ -594,7 +1008,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
               setAttendances((prev) => [
                 ...prev.filter(
-                  (a) => !(a.user_id === currentUser.id && a.work_date === (attendance.work_date || todayStr))
+                  (a) => !(a.user_id === currentUser.id && (a.work_date === normalizedWorkDate || a.work_date === todayStr))
                 ),
                 mappedAtt,
               ]);
@@ -665,72 +1079,294 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     fetchTodayStatus();
     fetchAttendanceHistory();
+
+    // Cek pergantian hari (jam 12 malam) setiap 15 detik agar status absensi otomatis reset ke hari baru
+    const midnightInterval = setInterval(() => {
+      const nowWib = getTodayWibDate();
+      if (nowWib !== currentWorkDate) {
+        setCurrentWorkDate(nowWib);
+        fetchTodayStatus();
+      }
+    }, 15000);
+
+    const handleFocus = () => {
+      const nowWib = getTodayWibDate();
+      if (nowWib !== currentWorkDate) {
+        setCurrentWorkDate(nowWib);
+      }
+      fetchTodayStatus();
+    };
+    window.addEventListener('focus', handleFocus);
+
     return () => {
       isMounted = false;
+      clearInterval(midnightInterval);
+      window.removeEventListener('focus', handleFocus);
     };
   }, [token, currentUser?.id, isOnline]);
 
   // Tickets, Sales Submissions & Collector Visits
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>(INITIAL_WORK_ORDERS);
+  workOrdersRef.current = workOrders;
   const [salesSubmissions, setSalesSubmissions] = useState<PsbSubmission[]>(INITIAL_SALES_SUBMISSIONS);
   const [collectorVisits, setCollectorVisits] = useState<CollectorCustomerVisit[]>(INITIAL_COLLECTOR_VISITS);
 
   // Synchronize Work Orders from Server for Technicians
-  useEffect(() => {
-    if (!token || !currentUser || !isOnline || currentUser.role !== 'teknisi') return;
+  const fetchWorkOrders = useCallback(async () => {
+    if (
+      !token ||
+      !currentUser ||
+      !isOnline ||
+      (currentUser.role !== 'teknisi' &&
+        currentUser.role !== 'qa' &&
+        currentUser.role !== 'admin' &&
+        currentUser.role !== 'superadmin')
+    ) {
+      return;
+    }
 
-    let isMounted = true;
-    const fetchWorkOrders = async () => {
-      try {
-        const resp = await fetch('/api/work-orders?tab=all', {
-          headers: {
-            Accept: 'application/json',
-            Authorization: `Bearer ${token}`,
-            'X-Client-Type': 'pwa',
-          },
-        });
+    try {
+      const resp = await fetch('/api/work-orders?tab=all', {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Client-Type': 'pwa',
+        },
+      });
 
-        if (resp.ok) {
-          const json = await resp.json();
-          if (json.success && Array.isArray(json.data) && isMounted && json.data.length > 0) {
-            const mapped: WorkOrder[] = json.data.map((wo: any) => ({
-              id: typeof wo.raw_id === 'number' ? wo.raw_id : (parseInt(wo.id?.replace(/\D/g, '')) || Date.now()),
-              ticket_number: wo.ticket_number || `WO-${wo.raw_id}`,
-              type: wo.type === 'psb' ? 'psb' : 'complaint',
-              title: wo.title || (wo.type === 'psb' ? 'Pemasangan PSB' : 'Penanganan Gangguan'),
-              customer_name: wo.customer_name || 'Pelanggan',
-              customer_phone: wo.customer_phone || '-',
-              address: wo.customer_address || wo.address || '-',
-              latitude: wo.latitude || -6.20876,
-              longitude: wo.longitude || 106.8456,
-              odp_name: wo.odp_name || 'ODP-KTR-01',
-              assigned_team_id: wo.assigned_team_id || currentUser.team_id || 1,
-              status: wo.status || 'in_progress',
-              phase1: {
-                photo_before_url: wo.photo_before_url || null,
-                photo_after_url: wo.photo_after_url || null,
-                customer_signature_url: wo.customer_signature_url || null,
-                notes: wo.notes || '',
-                submitted_at: wo.phase_1_submitted_at || null,
+      if (resp.ok) {
+        const json = await resp.json();
+        const rawItems = Array.isArray(json.data)
+          ? json.data
+          : (Array.isArray(json.data?.items)
+              ? json.data.items
+              : (Array.isArray(json.items) ? json.items : []));
+        if (json.success && Array.isArray(rawItems)) {
+          const mapped: WorkOrder[] = rawItems.map((wo: any) => ({
+            id: typeof wo.raw_id === 'number' ? wo.raw_id : (parseInt(wo.id?.replace(/\D/g, '')) || Date.now()),
+            ticket_number: wo.ticket_number || `WO-${wo.raw_id}`,
+            type: wo.type === 'psb' ? 'psb' : 'complaint',
+            title: wo.title || (wo.type === 'psb' ? 'Pemasangan PSB' : 'Penanganan Gangguan'),
+            customer_name: wo.customer_name || 'Pelanggan',
+            customer_code: wo.customer_code || `FM-${wo.raw_id || wo.id}`,
+            phone: wo.customer_phone || wo.phone || '-',
+            customer_phone: wo.customer_phone || wo.phone || '-',
+            address: wo.customer_address || wo.address || '-',
+            latitude: Number(wo.latitude || wo.coordinates?.lat || -8.1132),
+            longitude: Number(wo.longitude || wo.coordinates?.lng || 112.6415),
+            odp_name: wo.odp_name || 'ODP-BLW-01',
+            odp_port: Number(wo.odp_port || 1),
+            package_name: wo.package_name || wo.package || 'Fiber Home',
+            area: wo.area || 'Malang Raya',
+            reassign_count: Number(wo.reassign_count || 0),
+            sla_target_minutes: Number(wo.sla_target_minutes || 1440),
+            sla_elapsed_operational_minutes: Number(wo.sla_elapsed_operational_minutes || 0),
+            history_logs: Array.isArray(wo.history_logs) ? wo.history_logs : [],
+            assigned_team_id: Number(wo.assigned_team_id) || (currentUser.team_id || 1),
+            assigned_team: wo.assigned_team || wo.assigned_team_name || '',
+            assigned_team_name: wo.assigned_team || wo.assigned_team_name || '',
+            status: wo.status === 'phase_1_completed' || wo.status === 'phase_1_submitted' || wo.status === 'phase1_completed'
+              ? 'phase1_completed'
+              : (wo.status || 'in_progress'),
+            raw_id: wo.raw_id,
+            lifecycle_stage: wo.lifecycle_stage,
+            lifecycle_label: wo.lifecycle_label,
+            review_tier: wo.review_tier,
+            is_admin_finalized: Boolean(wo.is_admin_finalized),
+            is_rework: Boolean(wo.is_rework),
+            is_flagged: Boolean(wo.is_flagged),
+            is_qa_waiting: Boolean(wo.is_qa_waiting),
+            is_sla_paused: Boolean(wo.is_sla_paused || wo.is_paused),
+            sla_pause_reason_type: wo.sla_pause_reason_type || null,
+            phase_2_done: Boolean(wo.phase_2_done),
+            review_status: wo.review_status,
+            phase1: {
+              photo_before_url: wo.photo_before_url || null,
+              photo_after_url: wo.photo_after_url || null,
+              customer_signature_url: wo.customer_signature_url || null,
+              notes: wo.notes || '',
+              submitted_at: wo.phase_1_submitted_at || null,
+            },
+            customer_signature_url: wo.customer_signature_url || null,
+            photo_before_url: wo.photo_before_url || null,
+            photo_after_url: wo.photo_after_url || null,
+            phase1_data: wo.phase1_data || (wo.customer_signature_url ? {
+              photo_before: wo.photo_before_url || '',
+              photo_after: wo.photo_after_url || '',
+              customer_signature: wo.customer_signature_url || '',
+              optical_power_dbm: wo.optical_power_dbm || -18.5,
+              checklist: {
+                dropcore_installed: true,
+                ont_powered: true,
+                wifi_configured: true,
+                redaman_standard: true,
+                speedtest_verified: true,
               },
-              phase2_requirements: Array.isArray(wo.phase2_requirements) ? wo.phase2_requirements : [],
-              created_at: wo.created_at || new Date().toISOString(),
-              sla_deadline: wo.sla_due_at || undefined,
-            }));
+            } : undefined),
+            phase2_requirements: Array.isArray(wo.phase2_requirements) ? wo.phase2_requirements : [],
+            created_at: wo.created_at || new Date().toISOString(),
+            sla_deadline: wo.sla_due_at || undefined,
+            qa_submitted_at: wo.qa_submitted_at || undefined,
+            qa_deadline_at: wo.qa_deadline_at || undefined,
+            qa_bypassed_timeout: Boolean(wo.qa_bypassed_timeout),
+            is_qa_expired: Boolean(wo.is_qa_expired),
+          }));
 
-            setWorkOrders(mapped);
+          // Deteksi kedatangan tugas baru dan bunyikan notifikasi HP
+          if (previousWorkOrderIdsRef.current !== null) {
+            const newWos = mapped.filter((wo) => !previousWorkOrderIdsRef.current!.has(wo.id));
+            if (newWos.length > 0) {
+              const newest = newWos[0];
+              const alertKey = `wo-${newest.id}`;
+              if (!alertedTicketIdsRef.current.has(alertKey)) {
+                alertedTicketIdsRef.current.add(alertKey);
+                showLocalNotification('Tugas Baru Diberikan!', {
+                  body: `${newest.ticket_number}: ${newest.title} (${newest.customer_name})`,
+                  tag: alertKey,
+                });
+                showToast(`Tugas Baru: ${newest.ticket_number} (${newest.customer_name})`);
+              }
+            }
+          }
+          previousWorkOrderIdsRef.current = new Set(mapped.map((wo) => wo.id));
+
+          setWorkOrders(mapped);
+        }
+      }
+    } catch (err) {
+      console.warn('Gagal memuat work orders dari server:', err);
+    }
+  }, [token, currentUser?.id, currentUser?.role, currentUser?.team_id, isOnline]);
+
+  useEffect(() => {
+    fetchWorkOrders();
+    const interval = setInterval(fetchWorkOrders, 10000);
+    window.addEventListener('focus', fetchWorkOrders);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', fetchWorkOrders);
+    };
+  }, [fetchWorkOrders]);
+
+  // Synchronize In-App Database Notifications across ALL roles (Teknisi, Sales, QA, Admin)
+  const fetchNotifications = useCallback(async () => {
+    if (!token || !currentUser || !isOnline) return;
+    setIsLoadingNotifications(true);
+    try {
+      const resp = await fetch('/api/notifications', {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Client-Type': 'pwa',
+        },
+      });
+      if (!resp.ok) return;
+      const json = await resp.json();
+      const rawItems = json?.data?.data || json?.data || [];
+      if (!Array.isArray(rawItems)) return;
+
+      const mapped: PwaNotificationItem[] = rawItems.map((n: any) => {
+        const dataObj = n.data && typeof n.data === 'object' ? n.data : {};
+        const rawType = dataObj.type || (typeof n.type === 'string' ? n.type.split('\\').pop() : 'general') || 'general';
+        const normalizedType = String(rawType)
+          .replace(/([a-z])([A-Z])/g, '$1_$2')
+          .toLowerCase();
+
+        return {
+          id: String(n.id),
+          type: normalizedType,
+          title: dataObj.title || 'Notifikasi Operasional',
+          message: dataObj.message || 'Ada pembaruan aktivitas terbaru.',
+          url: dataObj.url || null,
+          data: dataObj,
+          read_at: n.read_at || null,
+          created_at: n.created_at || new Date().toISOString(),
+        };
+      });
+
+      if (knownNotificationIdsRef.current !== null) {
+        const newlyArrived = mapped.filter(
+          (item) => !item.read_at && !knownNotificationIdsRef.current!.has(item.id)
+        );
+        if (newlyArrived.length > 0) {
+          const newest = newlyArrived[0];
+          const ticketId = newest.data?.ticket_id || newest.data?.task_id || newest.data?.complaint_id;
+          const dedupeKey = newest.type === 'task_assigned' && ticketId ? `wo-${ticketId}` : `notif-${newest.id}`;
+
+          if (!alertedTicketIdsRef.current.has(dedupeKey)) {
+            alertedTicketIdsRef.current.add(dedupeKey);
+            showLocalNotification(newest.title, {
+              body: newest.message,
+              tag: dedupeKey,
+            });
+            showToast(`${newest.title}: ${newest.message}`);
           }
         }
-      } catch (err) {
-        console.warn('Gagal memuat work orders dari server:', err);
       }
-    };
 
-    fetchWorkOrders();
-    return () => {
-      isMounted = false;
-    };
+      knownNotificationIdsRef.current = new Set(mapped.map((item) => item.id));
+      setNotifications(mapped);
+    } catch (err) {
+      console.warn('Gagal memuat notifikasi dari server:', err);
+    } finally {
+      setIsLoadingNotifications(false);
+    }
   }, [token, currentUser?.id, isOnline]);
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 15000);
+    window.addEventListener('focus', fetchNotifications);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', fetchNotifications);
+    };
+  }, [fetchNotifications]);
+
+  const markNotificationAsRead = useCallback(async (id: string) => {
+    setNotifications((prev) =>
+      prev.map((item) =>
+        item.id === id && !item.read_at ? { ...item, read_at: new Date().toISOString() } : item
+      )
+    );
+    if (!token || !isOnline) return;
+    try {
+      await fetch(`/api/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'PATCH',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Client-Type': 'pwa',
+        },
+      });
+    } catch (err) {
+      console.warn('Gagal menandai notifikasi dibaca:', err);
+    }
+  }, [token, isOnline]);
+
+  const markAllNotificationsAsRead = useCallback(async () => {
+    const nowIso = new Date().toISOString();
+    setNotifications((prev) =>
+      prev.map((item) => (!item.read_at ? { ...item, read_at: nowIso } : item))
+    );
+    if (!token || !isOnline) return;
+    try {
+      await fetch('/api/notifications/read-all', {
+        method: 'PATCH',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Client-Type': 'pwa',
+        },
+      });
+    } catch (err) {
+      console.warn('Gagal menandai seluruh notifikasi dibaca:', err);
+    }
+  }, [token, isOnline]);
+
+  const unreadNotificationCount = notifications.filter((n) => !n.read_at).length;
 
   // Synchronize Sales Submissions from Server
   useEffect(() => {
@@ -750,28 +1386,62 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (resp.ok) {
           const json = await resp.json();
           const items = json.data?.data || json.data;
-          if (Array.isArray(items) && isMounted && items.length > 0) {
-            const mapped: PsbSubmission[] = items.map((s: any) => ({
-              id: `sub-${s.id}`,
-              submission_code: s.submission_number || `PSB-${s.id}`,
-              customer_name: s.customer_name,
-              nik: s.nik || '',
-              nik_masked: s.nik_masked || maskNik(s.nik || '3174050000000000'),
-              phone: s.phone || '',
-              email: s.email || '',
-              address: s.address || '',
-              latitude: s.latitude || -6.20876,
-              longitude: s.longitude || 106.8456,
-              package_id: s.package_id || 1,
-              package_name: s.package?.name || s.package_name || 'Fiber Home',
-              package_speed: `${s.package?.speed_mbps || 20} Mbps`,
-              package_price: s.package?.price || 220000,
-              status: s.status === 'approved' ? 'scheduled' : (s.status === 'completed' ? 'installed' : 'admin_validation'),
-              sales_id: s.sales_id || currentUser.id,
-              sales_name: s.sales?.name || currentUser.name,
-              created_at: s.created_at || new Date().toISOString(),
-              consent_pdp_accepted: true,
-            }));
+          if (Array.isArray(items) && isMounted) {
+            const mapped: PsbSubmission[] = items.map((s: any) => {
+              const docs = Array.isArray(s.documents) ? s.documents : [];
+              const ktpDoc = docs.find((d: any) => d.document_type === 'ktp');
+              const kkDoc = docs.find((d: any) => d.document_type === 'kk' || d.document_type === 'kartu_keluarga');
+              const houseDoc = docs.find((d: any) => d.document_type === 'house' || d.document_type === 'house_photo' || d.document_type === 'rumah');
+              const otherDoc = docs.find((d: any) => d.document_type === 'other' || d.document_type === 'lainnya');
+
+              return {
+                id: `sub-${s.id}`,
+                submission_code: s.submission_number || `PSB-${s.id}`,
+                customer_name: s.customer_name,
+                nik: s.nik || '',
+                nik_masked: s.nik_masked || maskNik(s.nik || '3507000000000000'),
+                phone: s.phone || '',
+                email: s.email || '',
+                address: s.address || '',
+                district: s.district || '',
+                city: s.city || '',
+                village: s.village || '',
+                postal_code: s.postal_code || '',
+                latitude: s.lat || s.latitude || -8.1132,
+                longitude: s.lng || s.longitude || 112.6415,
+                maps_url: s.maps_url,
+                package_id: s.package_id || 1,
+                package_name: s.package?.name || s.package_name || 'Fiber Home',
+                package_speed: s.package_speed ? `${s.package_speed} Mbps` : `${s.package?.speed_mbps || 20} Mbps`,
+                package_price: s.package_price || s.package?.price || 220000,
+                installation_fee: s.installation_fee || 0,
+                total_price: s.total_price || (s.package_price || 220000),
+                promo_code: s.promo_code || '',
+                status:
+                  s.status === 'approved'
+                    ? 'scheduled'
+                    : s.status === 'completed'
+                    ? 'installed'
+                    : s.status === 'need_info' || s.status === 'ditolak_revisi'
+                    ? 'need_info'
+                    : s.status === 'rejected' || s.status === 'ditolak_tanpa_jaringan'
+                    ? 'rejected'
+                    : 'admin_validation',
+                sales_id: s.sales_id || currentUser.id,
+                sales_name: s.sales?.name || currentUser.name,
+                created_at: s.created_at || new Date().toISOString(),
+                consent_pdp_accepted: true,
+                ktp_photo: ktpDoc?.url || s.ktp_photo || s.ktp_base64 || '',
+                kk_photo: kkDoc?.url || s.kk_photo || s.kk_base64 || '',
+                house_photo: houseDoc?.url || s.house_photo || s.house_base64 || '',
+                other_photo: otherDoc?.url || s.other_photo || s.other_base64 || '',
+                notes: s.notes || s.validation_notes || '',
+                validation_notes: s.validation_notes || '',
+                rejection_reason: s.rejection_reason || '',
+                documents: docs,
+                timeline: s.timeline || [],
+              };
+            });
 
             setSalesSubmissions(mapped);
           }
@@ -782,6 +1452,55 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     fetchSubmissions();
+    return () => {
+      isMounted = false;
+    };
+  }, [token, currentUser?.id, isOnline]);
+
+  // Synchronize Collector Visits from Server
+  useEffect(() => {
+    if (!token || !currentUser || !isOnline || currentUser.role !== 'collector') return;
+
+    let isMounted = true;
+    const fetchCollectorVisits = async () => {
+      try {
+        const resp = await fetch('/api/customers?has_debt=1', {
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+        });
+
+        if (resp.ok) {
+          const json = await resp.json();
+          const items = Array.isArray(json.data) ? json.data : (Array.isArray(json.data?.data) ? json.data.data : []);
+          if (isMounted) {
+            const mapped: CollectorCustomerVisit[] = items.map((c: any) => ({
+              id: `col-${c.id}`,
+              customer_code: c.customer_code || `FM-${c.id}`,
+              customer_name: c.name || 'Pelanggan',
+              nik_masked: c.nik_masked || c.nik || '-',
+              phone: c.phone || '-',
+              address: c.address || '-',
+              area: c.wilayah || c.area || 'Kab. Malang',
+              package_name: c.package_name || c.package || 'Fiber Home',
+              debt_amount: Number(c.debt ?? c.debt_amount ?? 0),
+              billing_cycle_day: 20,
+              customer_status: (['active', 'suspended', 'terminated'].includes(c.status) ? c.status : 'active') as any,
+              odp_name: c.odp?.code || c.odp?.name || c.odp_name || '-',
+              odp_port: Number(c.odp_port ?? c.odp?.port ?? 1),
+              visit_status: 'pending',
+            }));
+            setCollectorVisits(mapped);
+          }
+        }
+      } catch (err) {
+        console.warn('Gagal memuat daftar tagihan penagihan dari server:', err);
+      }
+    };
+
+    fetchCollectorVisits();
     return () => {
       isMounted = false;
     };
@@ -800,17 +1519,48 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { isReady: false, presentCount: 0, presentMembers: [] };
     }
 
-    const presentMembers = team.member_ids
-      .map((id) => allUsers.find((u) => u.id === id))
-      .filter((u): u is User => !!u)
-      .filter((member) => {
-        const att = attendances.find(
-          (a) => a.user_id === member.id && a.work_date === todayStr
+    const isMemberPresent = (memberId: number): boolean => {
+      if (currentUser && currentUser.id === memberId) {
+        if (
+          todayAttendance &&
+          (todayAttendance.status === 'hadir' || todayAttendance.status === 'field_checkin') &&
+          !todayAttendance.check_out_at
+        ) {
+          return true;
+        }
+      }
+
+      const att = attendances.find((a) => {
+        if (a.user_id !== memberId) return false;
+        if (!a.work_date && !a.check_in_at) return false;
+        const raw = a.work_date || a.check_in_at;
+        return (
+          raw === todayStr ||
+          raw?.startsWith(todayStr) ||
+          new Date(raw!).toLocaleDateString('en-CA') === todayStr
         );
-        return att && (att.status === 'hadir' || att.status === 'field_checkin') && !att.check_out_at;
       });
 
-    const isReady = presentMembers.length >= dispatchSettings.min_members_present;
+      return !!att && (att.status === 'hadir' || att.status === 'field_checkin') && !att.check_out_at;
+    };
+
+    const presentMembers = team.member_ids
+      .map((id) => (currentUser && currentUser.id === id ? currentUser : allUsers.find((u) => u.id === id)))
+      .filter((u): u is User => !!u)
+      .filter((member) => isMemberPresent(member.id));
+
+    // Bila currentUser tergabung dalam tim ini (berdasarkan team_id atau nama tim) dan sudah absen, pastikan terhitung
+    if (
+      currentUser &&
+      (currentUser.team_id === teamId || currentUser.team_name === team.name) &&
+      isMemberPresent(currentUser.id) &&
+      !presentMembers.some((m) => m.id === currentUser.id)
+    ) {
+      presentMembers.push(currentUser);
+    }
+
+    const minPresent = dispatchSettings?.min_members_present || 1;
+    const isReady = presentMembers.length >= minPresent;
     return {
       isReady,
       presentCount: presentMembers.length,
@@ -859,11 +1609,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     // Call Backend API when online and token exists
     if (token) {
       try {
+        const [devInfo, netInfo] = await Promise.all([
+          detectClientDevice(),
+          detectClientPublicIp(),
+        ]);
+
         const payload = {
           latitude: currentGps.lat,
           longitude: currentGps.lng,
           accuracy: currentGps.accuracy,
-          device_uuid: currentUser.device_uuid || deviceUuid,
+          device_uuid: currentUser.device_uuid || devInfo.deviceUuid,
+          device_label: devInfo.label,
+          device_model: devInfo.model,
+          client_ip: netInfo.ip,
           track: isFieldRole ? 'field' : 'office',
           selfie_base64: photoUrl,
           note: isFieldRole ? 'Absen Masuk Lapangan PWA' : 'Absen Masuk Kantor PWA',
@@ -1188,11 +1946,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     if (token) {
       try {
+        const [devInfo, netInfo] = await Promise.all([
+          detectClientDevice(),
+          detectClientPublicIp(),
+        ]);
+
         const payload = {
           latitude: currentGps.lat,
           longitude: currentGps.lng,
           accuracy: currentGps.accuracy,
-          device_uuid: currentUser.device_uuid || deviceUuid,
+          device_uuid: currentUser.device_uuid || devInfo.deviceUuid,
+          client_ip: netInfo.ip,
           selfie_base64: photoUrl,
         };
 
@@ -1370,6 +2134,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return;
     }
 
+    if (token) {
+      try {
+        await fetch(`/api/work-orders/${ticketId}/status`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+          body: JSON.stringify({ status }),
+        });
+      } catch (err) {
+        console.warn('Gagal memperbarui status ke server:', err);
+      }
+    }
+
     const actionText =
       status === 'on_the_way'
         ? 'Teknisi Dalam Perjalanan Menuju Lokasi (status: dalam_perjalanan)'
@@ -1411,6 +2192,31 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, message: 'Harap masuk ke akun terlebih dahulu.' };
     }
 
+    const targetWo = workOrders.find((w) => w.id === ticketId);
+    if (!targetWo) {
+      return { success: false, message: 'Tiket tidak ditemukan.' };
+    }
+
+    const geoEval = evaluateGeofence(
+      currentGps.lat,
+      currentGps.lng,
+      currentGps.accuracy,
+      targetWo.latitude,
+      targetWo.longitude,
+      TICKET_LOCATION_TOLERANCE_METERS
+    );
+
+    if (!geoEval.isAllowed) {
+      const msg =
+        geoEval.status === 'unverified'
+          ? 'Tidak dapat menyimpan TTD BAST: Titik koordinat lokasi pelanggan belum terdaftar atau GPS perangkat belum aktif.'
+          : geoEval.status === 'outside'
+          ? `Tidak dapat menyimpan TTD BAST di luar lokasi pelanggan. Jarak Anda saat ini ${geoEval.distanceMeters}m (batas toleransi maksimal ${TICKET_LOCATION_TOLERANCE_METERS}m).`
+          : `Tidak dapat menyimpan TTD BAST: Akurasi sinyal GPS terlalu lemah (±${currentGps.accuracy}m). Wajib jarak ≤ ${TICKET_LOCATION_TOLERANCE_METERS}m dan akurasi GPS ≤ ${TICKET_LOCATION_TOLERANCE_METERS}m.`;
+      showToast(msg);
+      return { success: false, message: msg };
+    }
+
     const deviceTimeIso = new Date().toISOString();
     const serverTimeIso = isOnline
       ? new Date(Date.now() + 650).toISOString()
@@ -1435,26 +2241,40 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     if (isOnline && token) {
       try {
-        const targetWo = workOrders.find((w) => w.id === ticketId);
-        if (targetWo) {
-          await fetch(`/api/work-orders/${targetWo.type}/${targetWo.id}/phase-1`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-              Authorization: `Bearer ${token}`,
-              'X-Client-Type': 'pwa',
-            },
-            body: JSON.stringify({
-              photo_before_base64: data.ont_photo_url || data.modem_photo_url || null,
-              photo_after_base64: data.opm_photo_url || null,
-              signature_base64: data.customer_signature_url || null,
-              notes: data.notes || '',
-              latitude: currentGps.lat,
-              longitude: currentGps.lng,
-              accuracy: currentGps.accuracy,
-            }),
-          });
+        const resp = await fetch(`/api/work-orders/${targetWo.type}/${targetWo.id}/phase-1`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+          body: JSON.stringify({
+            photo_before_base64: data.photo_before || data.photo_ont || (data as any).ont_photo_url || null,
+            photo_after_base64: data.photo_after || (data as any).opm_photo_url || null,
+            signature_base64: data.customer_signature || (data as any).customer_signature_url || null,
+            notes: data.notes || '',
+            odp: targetWo.odp_name || (data as any).odp || null,
+            port: targetWo.odp_port || (data as any).port || null,
+            onu_index: (data as any).onu_index || null,
+            redaman: data.optical_power_dbm ?? (data as any).redaman_dbm ?? null,
+            optical_power_dbm: data.optical_power_dbm ?? (data as any).redaman_dbm ?? null,
+            resolution_category: (data as any).resolution_category || null,
+            latitude: currentGps.lat,
+            longitude: currentGps.lng,
+            accuracy: currentGps.accuracy,
+          }),
+        });
+        if (!resp.ok) {
+          const errJson = await resp.json().catch(() => null);
+          const errMsg =
+            errJson?.errors?.geofence?.[0] ||
+            errJson?.errors?.accuracy?.[0] ||
+            errJson?.errors?.latitude?.[0] ||
+            errJson?.message ||
+            `Gagal menyimpan BAST: Wajib berada di lokasi pelanggan (maks. ${TICKET_LOCATION_TOLERANCE_METERS}m).`;
+          showToast(errMsg);
+          return { success: false, message: errMsg };
         }
       } catch (err) {
         console.warn('API submitPhase1 error:', err);
@@ -1468,21 +2288,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       prev.map((wo) => {
         if (wo.id !== ticketId) return wo;
 
-        const team = teams.find((t) => t.id === wo.assigned_team_id);
-        const presentMembers = (team?.member_ids || [])
+        const team = teams.find(
+          (t) =>
+            t.id === wo.assigned_team_id ||
+            (wo.assigned_team && t.name.toLowerCase() === wo.assigned_team.toLowerCase())
+        );
+        const teamMembers = (team?.member_ids || [])
           .map((id) => allUsers.find((u) => u.id === id))
-          .filter((u): u is User => !!u)
-          .filter((member) => {
-            const att = attendances.find(
-              (a) => a.user_id === member.id && a.work_date === todayStr
-            );
-            return att && att.status === 'hadir';
-          });
+          .filter((u): u is User => !!u);
 
-        const lockedReqs = presentMembers.map((member) => ({
-          user_id: member.id,
-          user_name: member.name,
-        }));
+        const lockedReqs =
+          teamMembers.length > 0
+            ? teamMembers.map((member) => ({
+                user_id: member.id,
+                user_name: member.name,
+              }))
+            : [{ user_id: currentUser.id, user_name: currentUser.name }];
 
         return {
           ...wo,
@@ -1517,7 +2338,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const submitPhase2 = async (
     ticketId: number,
     selfieUrl: string,
-    selfieHash: string
+    selfieHash: string,
+    targetUserId?: number
   ): Promise<{ success: boolean; message: string }> => {
     if (!currentUser) {
       return { success: false, message: 'Harap masuk ke akun terlebih dahulu.' };
@@ -1526,18 +2348,33 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const ticket = workOrders.find((w) => w.id === ticketId);
     if (!ticket) return { success: false, message: 'Tiket tidak ditemukan' };
 
+    const effectiveUserId = targetUserId ? Number(targetUserId) : Number(currentUser.id);
+    const targetUserObj = allUsers.find((u) => Number(u.id) === effectiveUserId) || currentUser;
+
     const evaluation = evaluateGeofence(
       currentGps.lat,
       currentGps.lng,
       currentGps.accuracy,
       ticket.latitude,
       ticket.longitude,
-      dispatchSettings.geofence_radius_meters
+      TICKET_LOCATION_TOLERANCE_METERS
     );
 
+    if (!evaluation.isAllowed) {
+      const msg =
+        evaluation.status === 'unverified'
+          ? 'Tidak dapat melakukan absensi Tahap 2: Titik koordinat lokasi pelanggan belum terdaftar atau GPS perangkat belum aktif.'
+          : evaluation.status === 'outside'
+          ? `Tidak dapat melakukan absensi Tahap 2 di luar lokasi pelanggan. Jarak Anda saat ini ${evaluation.distanceMeters}m (batas toleransi maksimal ${TICKET_LOCATION_TOLERANCE_METERS}m).`
+          : `Tidak dapat melakukan absensi Tahap 2: Akurasi sinyal GPS terlalu lemah (±${currentGps.accuracy}m). Wajib jarak ≤ ${TICKET_LOCATION_TOLERANCE_METERS}m dan akurasi GPS ≤ ${TICKET_LOCATION_TOLERANCE_METERS}m.`;
+      showToast(msg);
+      return { success: false, message: msg };
+    }
+
+    // 1. KIRIM KE SERVER TERLEBIH DAHULU JIKA ONLINE (untuk memvalidasi batas 15m di server)
     if (isOnline && token && ticket) {
       try {
-        await fetch(`/api/work-orders/${ticket.type}/${ticket.id}/phase-2-attendance`, {
+        const resp = await fetch(`/api/work-orders/${ticket.type}/${ticket.id}/phase-2-attendance`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1550,30 +2387,34 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             latitude: currentGps.lat,
             longitude: currentGps.lng,
             accuracy: currentGps.accuracy,
+            user_id: effectiveUserId,
           }),
         });
+        if (!resp.ok) {
+          const errJson = await resp.json().catch(() => null);
+          const errMsg =
+            errJson?.errors?.geofence?.[0] ||
+            errJson?.errors?.accuracy?.[0] ||
+            errJson?.errors?.latitude?.[0] ||
+            errJson?.message ||
+            `Gagal mencatat absensi Tahap 2: Wajib berada di lokasi pelanggan (maks. ${TICKET_LOCATION_TOLERANCE_METERS}m).`;
+          showToast(errMsg);
+          return { success: false, message: errMsg };
+        }
       } catch (err) {
         console.warn('API submitPhase2 error:', err);
       }
-    } else {
-      addToOutbox('submit_phase2', {
-        ticketId,
-        userId: currentUser.id,
-        selfieUrl,
-        selfieHash,
-        lat: currentGps.lat,
-        lng: currentGps.lng,
-        accuracy: currentGps.accuracy,
-      });
-      setOfflineQueue(getOfflineQueue());
     }
 
+    // 2. UPDATE STATE LOKAL SETELAH VALIDASI LOKASI 15M LOLOS
     setWorkOrders((prev) =>
       prev.map((wo) => {
         if (wo.id !== ticketId) return wo;
 
-        const updatedRequirements = wo.phase2_requirements.map((req) => {
-          if (req.user_id === currentUser.id) {
+        let hasMatched = false;
+        const updatedRequirements = (wo.phase2_requirements || []).map((req) => {
+          if (Number(req.user_id) === effectiveUserId) {
+            hasMatched = true;
             return {
               ...req,
               completed_at: new Date().toISOString(),
@@ -1589,9 +2430,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           return req;
         });
 
-        const allCompleted = updatedRequirements.every(
-          (req) => !!req.completed_at || !!req.waived
-        );
+        if (!hasMatched) {
+          updatedRequirements.push({
+            user_id: effectiveUserId,
+            user_name: targetUserObj?.name || 'Teknisi',
+            completed_at: new Date().toISOString(),
+            selfie_url: selfieUrl,
+            selfie_hash: selfieHash,
+            lat: currentGps.lat,
+            lng: currentGps.lng,
+            accuracy: currentGps.accuracy,
+            distance_meters: evaluation.distanceMeters,
+            geofence_status: evaluation.status,
+          });
+        }
+
+        const allCompleted =
+          updatedRequirements.length > 0 &&
+          updatedRequirements.every((req) => !!req.completed_at || !!req.waived);
 
         const newStatus: TicketStatus = allCompleted ? 'resolved' : wo.status;
 
@@ -1599,16 +2455,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           ...wo,
           status: newStatus,
           phase2_requirements: updatedRequirements,
+          qa_submitted_at: allCompleted && !wo.qa_submitted_at ? new Date().toISOString() : wo.qa_submitted_at,
+          qa_deadline_at: allCompleted && !wo.qa_deadline_at ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : wo.qa_deadline_at,
+          review_status: allCompleted && (!wo.review_status || wo.review_status === 'none') ? 'pending_qa' : wo.review_status,
           history_logs: [
             ...wo.history_logs,
             {
               timestamp: new Date().toISOString(),
-              action: `Langkah 2 (Foto Kunjungan Ber-GPS) oleh ${currentUser.name} (${evaluation.status.toUpperCase()}, jarak ${evaluation.distanceMeters}m)`,
+              action: `Langkah 2 (Foto Kunjungan Ber-GPS) oleh ${targetUserObj.name} (${evaluation.status.toUpperCase()}, jarak ${evaluation.distanceMeters}m)`,
               actor_name: currentUser.name,
-              note:
-                evaluation.status === 'outside'
-                  ? 'Peringatan: Di luar radius 50m pelanggan (Ditandai untuk Tinjauan Admin)'
-                  : undefined,
             },
             ...(allCompleted
               ? [
@@ -1625,10 +2480,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       })
     );
 
+    if (isOnline && token && ticket) {
+      await fetchWorkOrders().catch(() => {});
+    } else {
+      addToOutbox('submit_phase2', {
+        ticketId,
+        userId: effectiveUserId,
+        selfieUrl,
+        selfieHash,
+        lat: currentGps.lat,
+        lng: currentGps.lng,
+        accuracy: currentGps.accuracy,
+      });
+      setOfflineQueue(getOfflineQueue());
+    }
+
     const statusMsg =
       evaluation.status === 'inside'
-        ? `Foto Kunjungan Ber-GPS Valid (${evaluation.distanceMeters}m)! Menunggu Approval BAST Admin.`
-        : `Foto Kunjungan Tercatat (${evaluation.distanceMeters}m) - Ditandai untuk Tinjauan Admin.`;
+        ? `Foto Kunjungan Ber-GPS Valid (${targetUserObj.name}) - ${evaluation.distanceMeters}m! Menunggu Approval BAST Admin.`
+        : `Foto Kunjungan Tercatat (${targetUserObj.name}) - ${evaluation.distanceMeters}m - Ditandai untuk Tinjauan Admin.`;
 
     showToast(statusMsg);
     return { success: true, message: statusMsg };
@@ -1639,9 +2509,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setWorkOrders((prev) =>
       prev.map((wo) => {
         if (wo.id !== ticketId) return wo;
-        const targetUser = allUsers.find((u) => u.id === targetUserId);
+        const targetUser = allUsers.find((u) => Number(u.id) === Number(targetUserId));
         const updatedReqs = wo.phase2_requirements.map((req) =>
-          req.user_id === targetUserId
+          Number(req.user_id) === Number(targetUserId)
             ? { ...req, waived: true, waive_reason: reason, waived_by_id: currentUser.id }
             : req
         );
@@ -1693,29 +2563,163 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     showToast('BAST disetujui Admin! Tiket resmi Selesai (Closed) dan pelanggan berstatus Active.');
   };
 
-  // Reject BAST by Admin -> Returns ticket to 'arrived' (dikerjakan) per PRD v1.2 Section 4 & 12
-  const rejectBastByAdmin = async (ticketId: number, rejectReason: string) => {
+  // Reject BAST / Rework by Admin -> Calls backend /review/rework when online and returns ticket to in_progress
+  const rejectBastByAdmin = async (ticketId: number | string, rejectReason: string) => {
+    const target = workOrders.find((wo) => wo.id === ticketId || String(wo.id) === String(ticketId));
+    const numericId = target?.raw_id ?? (typeof ticketId === 'string' ? ticketId.replace(/\D/g, '') : ticketId);
+    const ticketType = target?.type === 'psb' ? 'psb' : 'complaint';
+
+    if (token && isOnline && numericId) {
+      try {
+        const resp = await fetch(`/api/work-orders/${ticketType}/${numericId}/review/rework`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+          body: JSON.stringify({ reason: rejectReason }),
+        });
+        const resJson = await resp.json();
+        if (!resp.ok) {
+          showToast(resJson.message || 'Gagal meminta rework ke teknisi.');
+          return;
+        }
+      } catch (err: any) {
+        console.warn('API admin rework error:', err);
+      }
+    }
+
     setWorkOrders((prev) =>
       prev.map((wo) =>
-        wo.id === ticketId
+        wo.id === ticketId || String(wo.id) === String(ticketId)
           ? {
               ...wo,
-              status: 'arrived',
+              status: 'in_progress',
+              review_status: 'rework',
+              lifecycle_stage: 'in_progress',
+              is_rework: true,
               bast_status: 'rejected_by_admin',
               history_logs: [
                 ...wo.history_logs,
                 {
                   timestamp: new Date().toISOString(),
-                  action: `BAST Ditolak oleh ${currentUser.name} (Admin) — Dikembalikan ke status Dikerjakan untuk diperbaiki`,
+                  action: `Perbaikan Ulang (Rework) diminta oleh ${currentUser.name} (Admin)`,
                   actor_name: currentUser.name,
-                  note: `Alasan Penolakan BAST: ${rejectReason}`,
+                  note: `Alasan Rework: ${rejectReason}`,
                 },
               ],
             }
           : wo
       )
     );
-    showToast('BAST ditolak Admin. Tiket kembali ke status Dikerjakan untuk diperbaiki teknisi.');
+    showToast('Tiket dikembalikan ke teknisi (Rework) dan jam SLA dilanjutkan.');
+    fetchWorkOrders();
+  };
+
+  // Validasi & Persetujuan Hasil Kerja oleh QA / PIC
+  const approveTicketByQa = async (
+    ticketId: number | string,
+    type: 'psb' | 'complaint' = 'complaint',
+    note?: string
+  ): Promise<{ success: boolean; message: string }> => {
+    const numericId = typeof ticketId === 'string' ? ticketId.replace(/\D/g, '') : ticketId;
+    if (token && isOnline) {
+      try {
+        const resp = await fetch(`/api/work-orders/${type}/${numericId}/review/approve`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+          body: JSON.stringify({ note: note || 'Disetujui oleh QA/PIC via PWA' }),
+        });
+        const resJson = await resp.json();
+        if (!resp.ok) {
+          throw new Error(resJson.message || 'Gagal memvalidasi tiket.');
+        }
+      } catch (err: any) {
+        console.warn('API review approve error:', err);
+      }
+    }
+
+    setWorkOrders((prev) =>
+      prev.map((wo) =>
+        wo.id === ticketId || String(wo.id) === String(ticketId) || String(wo.raw_id) === String(numericId)
+          ? {
+              ...wo,
+              review_status: 'approved',
+              history_logs: [
+                ...wo.history_logs,
+                {
+                  timestamp: new Date().toISOString(),
+                  action: `Hasil Pekerjaan Divalidasi & Disetujui oleh ${currentUser?.name || 'QA Officer'} (QA/PIC)`,
+                  actor_name: currentUser?.name || 'QA Officer',
+                  note: note || 'Semua bukti teknis dan absensi dinyatakan sah.',
+                },
+              ],
+            }
+          : wo
+      )
+    );
+    showToast('Validasi QA Berhasil! Pekerjaan teknisi disetujui dan siap diselesaikan Admin.');
+    fetchWorkOrders();
+    return { success: true, message: 'Tiket berhasil divalidasi oleh QA.' };
+  };
+
+  // Permintaan Pengerjaan Ulang (Rework) oleh QA / PIC
+  const reworkTicketByQa = async (
+    ticketId: number | string,
+    type: 'psb' | 'complaint' = 'complaint',
+    reason: string = 'Bukti foto atau hasil kerja belum memenuhi standar mutu teknis.'
+  ): Promise<{ success: boolean; message: string }> => {
+    const numericId = typeof ticketId === 'string' ? ticketId.replace(/\D/g, '') : ticketId;
+    if (token && isOnline) {
+      try {
+        const resp = await fetch(`/api/work-orders/${type}/${numericId}/review/rework`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+          body: JSON.stringify({ reason }),
+        });
+        const resJson = await resp.json();
+        if (!resp.ok) {
+          throw new Error(resJson.message || 'Gagal meminta pengerjaan ulang tiket.');
+        }
+      } catch (err: any) {
+        console.warn('API review rework error:', err);
+      }
+    }
+
+    setWorkOrders((prev) =>
+      prev.map((wo) =>
+        wo.id === ticketId || String(wo.id) === String(ticketId) || String(wo.raw_id) === String(numericId)
+          ? {
+              ...wo,
+              status: 'arrived',
+              review_status: 'rework',
+              history_logs: [
+                ...wo.history_logs,
+                {
+                  timestamp: new Date().toISOString(),
+                  action: `Pengerjaan Ulang Diminta (Rework) oleh ${currentUser?.name || 'QA Officer'} (QA/PIC)`,
+                  actor_name: currentUser?.name || 'QA Officer',
+                  note: `Alasan Rework: ${reason}`,
+                },
+              ],
+            }
+          : wo
+      )
+    );
+    showToast('Pengerjaan ulang (Rework) diajukan. Tiket dikembalikan ke teknisi.');
+    return { success: true, message: 'Tiket berhasil dikembalikan untuk pengerjaan ulang.' };
   };
 
   // Pause / Resume SLA by Admin/NOC with 5 Standard Reasons (PRD v1.2 Section 3)
@@ -1858,9 +2862,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (ktpData) {
           payload.ktp_base64 = ktpData;
         }
+        const kkData = sub.kk_photo || sub.kk_base64;
+        if (kkData) {
+          payload.kk_base64 = kkData;
+        }
         const houseData = sub.house_photo || sub.house_base64;
         if (houseData) {
           payload.rumah_base64 = houseData;
+        }
+        const otherData = sub.other_photo || sub.other_base64 || sub.lainnya_base64;
+        if (otherData) {
+          payload.lainnya_base64 = otherData;
         }
 
         const res = await fetch('/api/submissions', {
@@ -1881,15 +2893,175 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             newSubmission.id = `sub-${savedData.id}`;
             newSubmission.submission_code = savedData.submission_number || newSubmission.submission_code;
           }
+        } else {
+          const errJson = await res.json().catch(() => ({}));
+          const errMsg = errJson.message || `Gagal menyimpan pengajuan ke server (HTTP ${res.status}).`;
+          showToast(errMsg);
+          return { success: false, message: errMsg };
         }
       } catch (err) {
         console.warn('Gagal sinkron pengajuan PSB ke server API:', err);
+        showToast('Gagal terhubung ke server saat menyimpan pengajuan PSB.');
+        return { success: false, message: 'Gagal terhubung ke server.' };
       }
     }
 
     setSalesSubmissions((prev) => [newSubmission, ...prev]);
     showToast(`Pengajuan ${newSubmission.submission_code} berhasil dikirim.`);
     return { success: true, message: 'Pengajuan sukses dikirim.' };
+  };
+
+  // Update & Resubmit Sales PSB (for status need_info / rejected)
+  const updatePsb = async (
+    submissionId: string,
+    sub: Partial<PsbSubmission>
+  ): Promise<{ success: boolean; message: string }> => {
+    if (!currentUser) {
+      return { success: false, message: 'Harap masuk ke akun terlebih dahulu.' };
+    }
+    if (!token || !isOnline) {
+      return { success: false, message: 'Perbaikan pengajuan memerlukan koneksi internet.' };
+    }
+
+    const numericId = String(submissionId).replace(/^sub-/, '');
+    const speedNum =
+      typeof sub.package_speed === 'number'
+        ? sub.package_speed
+        : parseInt(String(sub.package_speed || '20').replace(/\D/g, '')) || 20;
+
+    try {
+      // 1. Upload any newly captured/selected base64 documents
+      const docUploads: Array<{ type: 'ktp' | 'kk' | 'rumah' | 'lainnya'; dataUrl?: string }> = [
+        { type: 'ktp', dataUrl: sub.ktp_photo || sub.ktp_base64 },
+        { type: 'kk', dataUrl: sub.kk_photo || sub.kk_base64 },
+        { type: 'rumah', dataUrl: sub.house_photo || sub.house_base64 },
+        { type: 'lainnya', dataUrl: sub.other_photo || sub.other_base64 || sub.lainnya_base64 },
+      ];
+
+      for (const doc of docUploads) {
+        if (!doc.dataUrl || !doc.dataUrl.startsWith('data:image/')) continue;
+
+        const respBlob = await fetch(doc.dataUrl);
+        let blob = await respBlob.blob();
+
+        // FileUploadService enforces max 500 KB per uploaded image file
+        if (blob.size > 450 * 1024) {
+          const bmp = await createImageBitmap(blob);
+          const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(bmp.width * scale));
+          canvas.height = Math.max(1, Math.round(bmp.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+          bmp.close();
+          blob = await new Promise<Blob>((resolve) =>
+            canvas.toBlob((b) => resolve(b || blob), 'image/jpeg', 0.65)
+          );
+        }
+
+        const formData = new FormData();
+        const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+        formData.append('document_type', doc.type);
+        formData.append(
+          'file',
+          new File([blob], `${doc.type}_revisi_${Date.now()}.${ext}`, {
+            type: blob.type || 'image/jpeg',
+          })
+        );
+
+        const upRes = await fetch(`/api/submissions/${numericId}/upload-document`, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+          body: formData,
+        });
+
+        if (!upRes.ok) {
+          const errJson = await upRes.json().catch(() => ({}));
+          const firstFieldErr = errJson.errors
+            ? (Object.values(errJson.errors).flat()[0] as string | undefined)
+            : undefined;
+          const msg = firstFieldErr || errJson.message || `Gagal mengunggah ulang dokumen ${doc.type.toUpperCase()}.`;
+          showToast(msg);
+          return { success: false, message: msg };
+        }
+      }
+
+      // 2. Update submission fields (backend resets need_info/rejected -> pending_validation)
+      const updatePayload: Record<string, any> = {
+        customer_name: sub.customer_name,
+        phone: sub.phone,
+        email: sub.email || null,
+        address: sub.address,
+        city: sub.city || 'Kota Malang',
+        district: sub.district || 'Klojen',
+        village: sub.village || null,
+        province: 'Jawa Timur',
+        lat: sub.latitude,
+        lng: sub.longitude,
+        package_name: sub.package_name,
+        package_speed: speedNum,
+        package_price: sub.package_price || 0,
+        installation_fee: sub.installation_fee || 0,
+      };
+
+      const res = await fetch(`/api/submissions/${numericId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Client-Type': 'pwa',
+        },
+        body: JSON.stringify(updatePayload),
+      });
+
+      const resJson = await res.json().catch(() => ({}));
+      if (!res.ok || !resJson.success) {
+        const firstFieldErr = resJson.errors
+          ? (Object.values(resJson.errors).flat()[0] as string | undefined)
+          : undefined;
+        const msg = firstFieldErr || resJson.message || `Gagal memperbarui pengajuan (HTTP ${res.status}).`;
+        showToast(msg);
+        return { success: false, message: msg };
+      }
+
+      const updatedRaw = resJson.data?.data || resJson.data;
+      const docs = Array.isArray(updatedRaw?.documents) ? updatedRaw.documents : [];
+      const ktpDoc = docs.find((d: any) => d.document_type === 'ktp');
+      const kkDoc = docs.find((d: any) => d.document_type === 'kk' || d.document_type === 'kartu_keluarga');
+      const houseDoc = docs.find((d: any) => d.document_type === 'house' || d.document_type === 'rumah');
+      const otherDoc = docs.find((d: any) => d.document_type === 'other' || d.document_type === 'lainnya');
+
+      setSalesSubmissions((prev) =>
+        prev.map((item) =>
+          item.id === submissionId || item.id === `sub-${numericId}`
+            ? {
+                ...item,
+                ...sub,
+                status: 'admin_validation',
+                validation_notes: '',
+                rejection_reason: '',
+                ktp_photo: ktpDoc?.url || sub.ktp_photo || item.ktp_photo,
+                kk_photo: kkDoc?.url || sub.kk_photo || item.kk_photo,
+                house_photo: houseDoc?.url || sub.house_photo || item.house_photo,
+                other_photo: otherDoc?.url || sub.other_photo || item.other_photo,
+                documents: docs.length > 0 ? docs : item.documents,
+              }
+            : item
+        )
+      );
+
+      showToast('Perbaikan pengajuan berhasil dikirim ulang ke Admin.');
+      return { success: true, message: 'Perbaikan pengajuan berhasil dikirim ulang.' };
+    } catch (err) {
+      console.warn('Gagal update pengajuan PSB:', err);
+      showToast('Terjadi kesalahan jaringan saat mengirim perbaikan.');
+      return { success: false, message: 'Terjadi kesalahan jaringan.' };
+    }
   };
 
   // Collector Visit Handler
@@ -1967,10 +3139,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         deviceUuid,
         login,
         logout,
+        logoutReason,
+        clearLogoutReason,
+        updateUserProfile,
+        updateUserPassword,
         allUsers,
         teams,
         office,
+        officeLocations,
         setOffice,
+        shiftSettings,
         dispatchSettings,
         setDispatchSettings,
         themeMode,
@@ -1980,6 +3158,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         accentConfig,
         allAccentPresets: ISP_ACCENT_PRESETS,
         currentGps,
+        hasRealGps,
+        gpsAccuracyToleranceMeters,
         gpsSimulationMode,
         setGpsSimulationMode,
         setCustomGps,
@@ -1992,6 +3172,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         submitManualOfficeAttendance,
         isTeamReady,
         workOrders,
+        refreshWorkOrders: fetchWorkOrders,
         acceptTicket,
         updateTicketStatus,
         submitPhase1,
@@ -1999,11 +3180,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         waivePhase2,
         closeTicket,
         rejectBastByAdmin,
+        approveTicketByQa,
+        reworkTicketByQa,
         togglePauseSlaByAdmin,
         assignTicketManual,
         runDispatchQueue,
         salesSubmissions,
         submitPsb,
+        updatePsb,
         checkDuplicateSales,
         collectorVisits,
         recordCollectorVisit,
@@ -2016,6 +3200,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setIsOnline,
         toastMessage,
         showToast,
+        pushPermission,
+        subscribePush,
+        testPush,
+        notifications,
+        unreadNotificationCount,
+        isLoadingNotifications,
+        refreshNotifications: fetchNotifications,
+        markNotificationAsRead,
+        markAllNotificationsAsRead,
       }}
     >
       {children}
@@ -2030,3 +3223,5 @@ export const useApp = () => {
   }
   return context;
 };
+
+export const useAppContext = useApp;

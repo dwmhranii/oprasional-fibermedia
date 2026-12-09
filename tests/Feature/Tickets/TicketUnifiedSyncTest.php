@@ -36,6 +36,8 @@ class TicketUnifiedSyncTest extends TestCase
 
         $this->admin = User::factory()->create(['email' => 'admin.ticket@fibermedia.test']);
         $this->admin->assignRole('Admin');
+        $perm = \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'complaints.review', 'guard_name' => 'web']);
+        $this->admin->givePermissionTo($perm);
 
         $this->team = Team::create(['name' => 'Team Delta', 'is_active' => true]);
 
@@ -183,5 +185,95 @@ class TicketUnifiedSyncTest extends TestCase
             ->assertJsonPath('data.ticket.assigned_team_id', $this->team->id)
             ->assertJsonPath('data.ticket.review_status', 'flagged')
             ->assertJsonPath('data.ticket.review_flags.0', 'redaman_tinggi');
+    }
+
+    public function test_complaint_phase1_telemetry_and_admin_approval_after_qa(): void
+    {
+        $woPerm = \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'workorders.view', 'guard_name' => 'web']);
+        $this->admin->givePermissionTo($woPerm);
+
+        $odp = \App\Models\Odp::create([
+            'code' => 'ODP-TEST-09',
+            'name' => 'ODP Test Kepanjen 09',
+            'port_capacity' => 8,
+            'latitude' => -8.0801,
+            'longitude' => 112.6301,
+            'is_active' => true,
+        ]);
+
+        $this->customer->update([
+            'odp_id' => $odp->id,
+            'odp_port' => 3,
+            'onu_index' => 'ZTEG-123456',
+        ]);
+
+        $complaint = Complaint::create([
+            'ticket_number' => 'COMP-SYNC-TEL-01',
+            'customer_id' => $this->customer->id,
+            'customer_name' => $this->customer->name,
+            'customer_phone' => $this->customer->phone,
+            'customer_address' => $this->customer->address,
+            'category' => 'no_signal',
+            'created_by_id' => $this->admin->id,
+            'assigned_team_id' => $this->team->id,
+            'status' => 'in_progress',
+            'area' => 'Kepanjen',
+            'subject' => 'LOS Merah',
+            'description' => 'Kabel putus',
+        ]);
+
+        $workflow = app(\App\Modules\Field\Services\PhaseWorkflowService::class);
+        $workflow->submitPhase1($complaint, $this->admin, [
+            'odp' => $odp->code,
+            'port' => 3,
+            'onu_index' => 'ZTEG-123456',
+            'redaman' => '-19.2',
+            'resolution_category' => 'cable_broken',
+            'notes' => 'Splicing ulang selesai',
+        ]);
+
+        $detailAfterP1 = $this->actingAs($this->admin)
+            ->getJson("/api/admin/dispatch/tickets/complaint/{$complaint->id}/unified-detail");
+
+        $detailAfterP1->assertStatus(200)
+            ->assertJsonPath('data.phase1.odp_code', 'ODP-TEST-09')
+            ->assertJsonPath('data.phase1.odp_port', 3)
+            ->assertJsonPath('data.phase1.onu_index', 'ZTEG-123456')
+            ->assertJsonPath('data.phase1.optical_power', '-19.2')
+            ->assertJsonPath('data.ticket.is_admin_finalized', false);
+
+        // QA/PIC approves -> Admin still sees ticket waiting for Admin final approval
+        $this->actingAs($this->admin)
+            ->postJson("/api/work-orders/complaint/{$complaint->id}/review/approve", ['note' => 'QA Oke'])
+            ->assertStatus(200);
+
+        $detailAfterQa = $this->actingAs($this->admin)
+            ->getJson("/api/admin/dispatch/tickets/complaint/{$complaint->id}/unified-detail");
+
+        $detailAfterQa->assertStatus(200)
+            ->assertJsonPath('data.ticket.review_status', 'approved')
+            ->assertJsonPath('data.ticket.is_admin_finalized', false);
+
+        $woService = app(\App\Services\WorkOrderService::class);
+        $needsReviewItem = $woService->getTechnicianWorkOrders($this->admin, ['type' => 'complaint', 'tab' => 'needs_review'])
+            ->firstWhere('raw_id', $complaint->id);
+        $this->assertNotNull($needsReviewItem);
+        $this->assertFalse($needsReviewItem['is_admin_finalized']);
+
+        // Admin executes final approval & solve -> now finalized and moved to completed
+        $this->actingAs($this->admin)
+            ->postJson("/api/work-orders/complaint/{$complaint->id}/solve")
+            ->assertStatus(200);
+
+        $detailAfterAdmin = $this->actingAs($this->admin)
+            ->getJson("/api/admin/dispatch/tickets/complaint/{$complaint->id}/unified-detail");
+
+        $detailAfterAdmin->assertStatus(200)
+            ->assertJsonPath('data.ticket.is_admin_finalized', true);
+
+        $completedItem = $woService->getTechnicianWorkOrders($this->admin, ['type' => 'complaint', 'tab' => 'completed'])
+            ->firstWhere('raw_id', $complaint->id);
+        $this->assertNotNull($completedItem);
+        $this->assertTrue($completedItem['is_admin_finalized']);
     }
 }

@@ -72,7 +72,7 @@ class ManualBfassProvisioningService
             if (! $task) {
                 $task = Task::create([
                     'provisioning_id' => $provisioning->id,
-                    'task_number' => 'TSK-'.date('Ymd').'-'.strtoupper(Str::random(4)),
+                    'task_number' => app(\App\Services\NumberingService::class)->generate('psb'),
                     'assigned_by' => $adminId,
                     'scheduled_date' => now()->toDateString(),
                     'status' => TaskStatus::PENDING,
@@ -95,7 +95,9 @@ class ManualBfassProvisioningService
                         $team = Team::firstOrCreate(['name' => $chosenTech->team], ['order_index' => 999, 'is_active' => true]);
                     }
                 } else {
-                    $team = Team::where('name', $selectedTeam)->orWhere('id', $selectedTeam)->first();
+                    $team = is_numeric($selectedTeam)
+                        ? (Team::find($selectedTeam) ?? Team::where('name', $selectedTeam)->first())
+                        : Team::where('name', $selectedTeam)->first();
                     if (! $team && ! empty($selectedTeam)) {
                         $hasTech = User::role('Teknisi')->where('team', $selectedTeam)->where('status', 'active')->exists();
                         if ($hasTech) {
@@ -166,9 +168,9 @@ class ManualBfassProvisioningService
      */
     public function reassignTask(Task $task, array $data, int $actorId): Task
     {
-        if ($task->status === TaskStatus::COMPLETED) {
+        if (! app(\App\Modules\Dispatch\Services\DispatchService::class)->canModifyAssignment($task)) {
             throw ValidationException::withMessages([
-                'task' => ['Task yang sudah selesai (Completed) tidak dapat di-reassign.'],
+                'task' => ['Task tidak dapat di-reassign karena teknisi sudah dalam perjalanan (OTW), sedang bekerja, atau tiket telah selesai.'],
             ]);
         }
 
@@ -193,7 +195,9 @@ class ManualBfassProvisioningService
                         $team = Team::firstOrCreate(['name' => $chosenTech->team], ['order_index' => 999, 'is_active' => true]);
                     }
                 } else {
-                    $team = Team::where('name', $selectedTeam)->orWhere('id', $selectedTeam)->first();
+                    $team = is_numeric($selectedTeam)
+                        ? (Team::find($selectedTeam) ?? Team::where('name', $selectedTeam)->first())
+                        : Team::where('name', $selectedTeam)->first();
                     if (! $team && ! empty($selectedTeam)) {
                         $hasTech = User::role('Teknisi')->where('team', $selectedTeam)->where('status', 'active')->exists();
                         if ($hasTech) {

@@ -5,6 +5,27 @@
     <link rel="icon" type="image/png" href="/logo-fibermedia.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Fibermedia - Sistem Manajemen Admin</title>
+    <script>
+      // Pastikan Service Worker root dan cache usang tidak pernah mengintersepsi rute admin SPA
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (var i = 0; i < registrations.length; i++) {
+            if (!registrations[i].scope.includes('/pwa/')) {
+              registrations[i].unregister();
+            }
+          }
+        });
+      }
+      if ('caches' in window) {
+        caches.keys().then(function(keys) {
+          for (var i = 0; i < keys.length; i++) {
+            if (!keys[i].startsWith('fm-pwa')) {
+              caches.delete(keys[i]);
+            }
+          }
+        });
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

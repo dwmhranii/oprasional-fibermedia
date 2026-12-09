@@ -70,11 +70,12 @@ class PushSubscriptionController extends Controller
     public function test(Request $request): JsonResponse
     {
         $user = $request->user();
+        $targetUrl = $request->header('X-Client-Type') === 'pwa' ? '/pwa' : '/';
         $sent = $this->webPushService->sendToUser(
             $user,
             'Tes Notifikasi Fibermedia',
-            'Notifikasi Web Push di HP Anda berhasil aktif!',
-            ['url' => '/']
+            'Notifikasi Web Push di perangkat Anda berhasil aktif!',
+            ['url' => $targetUrl]
         );
 
         return response()->json([

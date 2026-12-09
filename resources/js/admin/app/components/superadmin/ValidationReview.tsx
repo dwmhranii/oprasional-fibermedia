@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
+import { Checkbox } from '../ui/checkbox';
 import { DocumentReviewCard } from './DocumentReviewCard';
 import { CustomerMap } from '../maps/CustomerMap';
 import {
@@ -41,10 +42,14 @@ import {
   AlertCircle,
   RefreshCw,
   Printer,
-  FileCheck
+  FileCheck,
+  ShieldAlert,
+  ExternalLink,
+  CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient, ApiError } from '../../lib/api';
+import { useAuth } from '../../context/AuthContext';
 import { reportService } from '../../lib/reportService';
 import { submissionToFrontend } from '../../lib/mappers';
 import { PrintableSpkModal } from '../common/PrintableSpkModal';
@@ -52,14 +57,30 @@ import { PrintableBastModal } from '../common/PrintableBastModal';
 import { SubmissionTimelineCard } from '../common/SubmissionTimelineCard';
 import { ServiceChainCard } from '../common/ServiceChainCard';
 
-import { formatDate } from '../../lib/formatters';
+import { formatDate, formatCurrency } from '../../lib/formatters';
 export const ValidationReview: React.FC = () => {
+  const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [showSpkModal, setShowSpkModal] = useState(false);
   const [showBastModal, setShowBastModal] = useState(false);
+
+  // Auto-search duplicate & blacklist confirmation states
+  const [duplicateConfirmed, setDuplicateConfirmed] = useState(false);
+  const [overrideBlacklist, setOverrideBlacklist] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+
+  const isSuperadmin = Boolean(
+    user?.role?.toLowerCase() === 'superadmin' ||
+    user?.role?.toLowerCase() === 'super admin' ||
+    (Array.isArray(user?.roles) &&
+      user.roles.some((r: any) => {
+        const rName = (typeof r === 'string' ? r : r?.name || '').toLowerCase();
+        return rName === 'superadmin' || rName === 'super admin';
+      }))
+  );
 
   // Dialog actions state
   const [actionType, setActionType] = useState<'approved' | 'rejected' | 'need_info' | null>(null);
@@ -97,6 +118,32 @@ export const ValidationReview: React.FC = () => {
     },
     enabled: !!id,
   });
+
+  // Auto-search duplicate query for this submission (PRD Addendum 13 Nov 2026)
+  const { data: duplicateData } = useQuery({
+    queryKey: ['submission', id, 'duplicateCheck', submission?.customer?.ktp, submission?.customer?.phone],
+    queryFn: async () => {
+      const ktp = submission?.customer?.ktp || submission?.nik || '';
+      const phone = submission?.customer?.phone || submission?.phone || '';
+      if (!ktp && !phone) return null;
+      try {
+        const res = await apiClient.post<any>('/customers/check-duplicate', {
+          nik: ktp,
+          phone: phone,
+          exclude_submission_id: Number(id),
+        });
+        return res?.data || res;
+      } catch {
+        return null;
+      }
+    },
+    enabled: Boolean(submission && (submission?.customer?.ktp || submission?.customer?.phone || submission?.nik || submission?.phone)),
+  });
+
+  const duplicateCategory = duplicateData?.category || duplicateData?.status || 'idle';
+  const matchedCustomer = duplicateData?.matched_customer || null;
+  const isBlacklistBlocked = duplicateCategory === 'blacklisted';
+  const isDuplicateWarning = duplicateCategory === 'duplicate_warning';
 
   const getStatusBadge = (status: string) => {
     const statusConfig: Record<string, { label: string; color: string }> = {
@@ -142,6 +189,21 @@ export const ValidationReview: React.FC = () => {
       return;
     }
 
+    if (actionType === 'approved') {
+      if (isBlacklistBlocked && (!isSuperadmin || !overrideBlacklist || !overrideReason.trim())) {
+        toast.error('Validasi Terkunci: Blacklist Terdeteksi', {
+          description: 'Hanya Superadmin dengan alasan tertulis yang berhak menyetujui calon pelanggan bermasalah.',
+        });
+        return;
+      }
+      if (isDuplicateWarning && !duplicateConfirmed) {
+        toast.error('Konfirmasi Duplikat Diperlukan', {
+          description: 'Centang kotak persetujuan duplikat sebelum menyetujui pengajuan.',
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     setBackendErrors({});
 
@@ -149,6 +211,9 @@ export const ValidationReview: React.FC = () => {
     const body: any = { status: actionType };
     if (actionType === 'approved') {
       body.validation_notes = notes.trim() || 'Validasi pengajuan disetujui.';
+      body.duplicate_confirmed = duplicateConfirmed;
+      body.blacklist_override = overrideBlacklist;
+      body.override_reason = overrideReason.trim() || null;
     } else if (actionType === 'rejected') {
       body.rejection_reason = reason.trim();
       body.validation_notes = notes.trim() || null;
@@ -309,22 +374,162 @@ export const ValidationReview: React.FC = () => {
       {/* Service Traceability Chain Card */}
       <ServiceChainCard submission={submission} />
 
-      {/* Duplicate Warnings Alert */}
-      {submission.duplicateWarnings && submission.duplicateWarnings.length > 0 && (
-        <Alert className="border-amber-300 bg-amber-50/90 text-amber-900 shadow-sm">
-          <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5" />
-          <AlertTitle className="text-sm font-bold text-amber-800">
-            Perhatian: Potensi Duplikasi Terdeteksi pada Pengajuan Ini
-          </AlertTitle>
-          <AlertDescription className="text-xs text-amber-700 mt-1 space-y-1">
-            <p>Sistem mendeteksi kemiripan data (NIK, nomor telepon, atau jarak lokasi pemasangan). Periksa kembali sebelum menyetujui:</p>
-            <ul className="list-disc pl-5 space-y-0.5 mt-1 font-medium">
-              {submission.duplicateWarnings.map((warning: string, idx: number) => (
-                <li key={idx}>{warning}</li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
+      {/* 3-Kategori Auto-Search Duplikat & Blacklist (PRD Addendum 13 Nov 2026) */}
+      {duplicateCategory === 'safe' && (
+        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2 shadow-sm">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span className="font-semibold">✓ NIK dan Nomor Telepon calon pelanggan belum pernah terdaftar sebelumnya (Aman).</span>
+        </div>
+      )}
+
+      {duplicateCategory === 'duplicate_warning' && (
+        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs space-y-3 shadow-sm">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block font-bold text-sm text-amber-900 dark:text-amber-100">
+                Peringatan: Duplikat Terdaftar pada Sistem (Tanpa Tunggakan)
+              </strong>
+              <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                Calon pelanggan ini memiliki kemiripan NIK atau nomor telepon dengan pelanggan lain yang berstatus normal:
+              </p>
+            </div>
+          </div>
+
+          {matchedCustomer && (
+            <div className="p-3 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-amber-200 dark:border-amber-900/60 text-xs grid grid-cols-2 md:grid-cols-4 gap-2">
+              <div>
+                <span className="text-muted-foreground block text-[10px]">Nama Pelanggan:</span>
+                <strong className="text-slate-800 dark:text-slate-100">{matchedCustomer.name}</strong>
+              </div>
+              <div>
+                <span className="text-muted-foreground block text-[10px]">ID Pelanggan:</span>
+                <span className="font-mono text-slate-700 dark:text-slate-300">{matchedCustomer.customer_code}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground block text-[10px]">Status:</span>
+                <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-300">
+                  {matchedCustomer.status_label || matchedCustomer.status}
+                </Badge>
+              </div>
+              <div>
+                <span className="text-muted-foreground block text-[10px]">Paket Terdaftar:</span>
+                <span className="text-slate-700 dark:text-slate-300">{matchedCustomer.package || '-'}</span>
+              </div>
+              <div className="col-span-2 md:col-span-4">
+                <span className="text-muted-foreground block text-[10px]">Alamat:</span>
+                <span className="text-slate-700 dark:text-slate-300">{matchedCustomer.address || '-'}</span>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center space-x-2 pt-2 border-t border-amber-200 dark:border-amber-800/50">
+            <Checkbox
+              id="reviewDuplicateConfirm"
+              checked={duplicateConfirmed}
+              onCheckedChange={(checked) => setDuplicateConfirmed(Boolean(checked))}
+            />
+            <Label htmlFor="reviewDuplicateConfirm" className="text-xs font-semibold cursor-pointer text-amber-950 dark:text-amber-100">
+              Saya telah memeriksa data duplikat ini dan menyetujui pendaftaran pemasangan baru.
+            </Label>
+          </div>
+        </div>
+      )}
+
+      {duplicateCategory === 'blacklisted' && (
+        <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 text-xs space-y-3 shadow-sm">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block font-bold text-sm text-red-700 dark:text-red-300">
+                PERINGATAN: PELANGGAN MEMILIKI TUNGGAKAN / BLACKLIST
+              </strong>
+              <p className="text-xs text-red-800 dark:text-red-400 mt-0.5">
+                Persetujuan (ACC) dikunci secara otomatis karena NIK atau Nomor Telepon terdaftar pada riwayat pelanggan bermasalah.
+              </p>
+            </div>
+          </div>
+
+          {matchedCustomer && (
+            <div className="p-3 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-red-200 dark:border-red-900/60 text-xs space-y-2">
+              <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                <div>
+                  <span className="text-muted-foreground block text-[10px]">Nama &amp; ID Pelanggan:</span>
+                  <strong className="text-slate-900 dark:text-slate-100 font-bold">{matchedCustomer.name} ({matchedCustomer.customer_code})</strong>
+                </div>
+                <div className="text-right">
+                  <span className="text-muted-foreground block text-[10px]">Total Tunggakan:</span>
+                  <span className="font-mono font-black text-red-600 dark:text-red-400 text-sm">
+                    {matchedCustomer.debt_amount_formatted || 'Rp ' + formatCurrency(matchedCustomer.debt_amount || 0)}
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <span className="text-muted-foreground text-[10px] block">Status Terakhir:</span>
+                  <span className="font-medium text-slate-700 dark:text-slate-300">{matchedCustomer.status_label || matchedCustomer.status}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground text-[10px] block">Tanggal Berhenti:</span>
+                  <span className="font-medium text-slate-700 dark:text-slate-300">{matchedCustomer.terminated_at || '-'}</span>
+                </div>
+              </div>
+              {matchedCustomer.notes && (
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-1">
+                  <span className="text-[10px] block text-muted-foreground">Catatan Khusus:</span>
+                  <span className="italic">{matchedCustomer.notes}</span>
+                </div>
+              )}
+              <div className="pt-1 text-right">
+                <a
+                  href={`/customers/${matchedCustomer.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+                >
+                  Lihat Profil Pelanggan Lama <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+          )}
+
+          {/* Superadmin Override Form */}
+          {isSuperadmin ? (
+            <div className="p-3 rounded-lg bg-red-100/60 dark:bg-red-950/60 border border-red-300 dark:border-red-800 space-y-2">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="reviewBlacklistOverride"
+                  checked={overrideBlacklist}
+                  onCheckedChange={(checked) => setOverrideBlacklist(Boolean(checked))}
+                />
+                <Label htmlFor="reviewBlacklistOverride" className="text-xs font-bold text-red-900 dark:text-red-200 cursor-pointer">
+                  Override Persetujuan Khusus (Wewenang Akun Superadmin)
+                </Label>
+              </div>
+
+              {overrideBlacklist && (
+                <div className="space-y-1 pl-6">
+                  <Label className="text-[11px] font-semibold text-red-800 dark:text-red-300">
+                    Alasan Override Tertulis (Wajib diisi untuk Audit Log) <span className="text-red-600">*</span>
+                  </Label>
+                  <Textarea
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Tuliskan alasan persetujuan pembukaan kembali langganan bermasalah ini..."
+                    rows={2}
+                    className="text-xs bg-white dark:bg-slate-900"
+                    required
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="p-2.5 rounded bg-red-100/50 text-red-700 dark:text-red-300 text-[11px] flex items-center gap-1.5">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>Tombol ACC dikunci. Pelanggan wajib melunasi tunggakan atau meminta persetujuan override tertulis dari Superadmin.</span>
+            </div>
+          )}
+        </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -474,6 +679,7 @@ export const ValidationReview: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <DocumentReviewCard 
                   document={submission.documents.ktp} 
+                  docType="ktp"
                   title="Foto KTP" 
                   description="Identitas resmi calon pelanggan" 
                   submissionId={submission.id}
@@ -482,6 +688,7 @@ export const ValidationReview: React.FC = () => {
 
                 <DocumentReviewCard 
                   document={submission.documents.kk} 
+                  docType="kk"
                   title="Kartu Keluarga (KK)" 
                   description="Dokumen Kartu Keluarga" 
                   submissionId={submission.id}
@@ -490,6 +697,7 @@ export const ValidationReview: React.FC = () => {
 
                 <DocumentReviewCard 
                   document={submission.documents.rumah || submission.documents.housePhotos?.front} 
+                  docType="rumah"
                   title="Foto Rumah" 
                   description="Foto rumah lokasi pemasangan" 
                   submissionId={submission.id}
@@ -498,6 +706,7 @@ export const ValidationReview: React.FC = () => {
 
                 <DocumentReviewCard 
                   document={submission.documents.lainnya} 
+                  docType="lainnya"
                   title="Dokumen Lainnya" 
                   description="Dokumen pendukung lainnya (opsional)" 
                   submissionId={submission.id}
@@ -548,12 +757,27 @@ export const ValidationReview: React.FC = () => {
                   
                   <Button
                     onClick={() => handleActionClick('approved')}
-                    className="w-full text-white"
+                    disabled={
+                      (isBlacklistBlocked && (!isSuperadmin || !overrideBlacklist || !overrideReason.trim())) ||
+                      (isDuplicateWarning && !duplicateConfirmed)
+                    }
+                    className="w-full text-white disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ backgroundColor: '#10b981' }}
                   >
                     <CheckCircle className="w-4 h-4 mr-2" />
-                    Setujui Pengajuan
+                    Setujui (ACC) Pengajuan
                   </Button>
+
+                  {isBlacklistBlocked && (!isSuperadmin || !overrideBlacklist || !overrideReason.trim()) && (
+                    <p className="text-[11px] text-red-600 dark:text-red-400 font-semibold text-center">
+                      Tombol ACC terkunci (Pelanggan Blacklist).
+                    </p>
+                  )}
+                  {isDuplicateWarning && !duplicateConfirmed && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold text-center">
+                      Centang konfirmasi duplikat di atas untuk mengaktifkan tombol ACC.
+                    </p>
+                  )}
 
                   <Button
                     onClick={() => handleActionClick('need_info')}

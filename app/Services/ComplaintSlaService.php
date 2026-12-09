@@ -70,6 +70,56 @@ class ComplaintSlaService
     }
 
     /**
+     * Jeda sementara perhitungan SLA saat tiket masuk antrean Validasi QA/PIC atau Approval Admin.
+     */
+    public function pauseForValidation(Complaint $complaint): void
+    {
+        if ($complaint->status instanceof ComplaintStatus && $complaint->status->isTerminal()) {
+            return;
+        }
+
+        if (! empty($complaint->verified_at) || ! empty($complaint->closed_at)) {
+            return;
+        }
+
+        if (! $complaint->sla_paused_at) {
+            $complaint->sla_paused_at = now();
+            $complaint->save();
+        }
+    }
+
+    /**
+     * Lanjutkan perhitungan SLA dari jeda sementara (Pending Pelanggan / Rework dari QA/Admin).
+     */
+    public function resumeFromPause(Complaint $complaint): void
+    {
+        if (! $complaint->sla_paused_at) {
+            return;
+        }
+
+        $pausedOperatingMinutes = $this->operatingHoursService->getOperatingMinutesBetween($complaint->sla_paused_at, now());
+
+        if ($complaint->sla_resolve_due_at && $pausedOperatingMinutes > 0) {
+            $complaint->sla_resolve_due_at = $this->operatingHoursService->addOperatingMinutes(
+                $complaint->sla_resolve_due_at,
+                $pausedOperatingMinutes
+            );
+        }
+
+        if ($complaint->response_deadline_at && ! $complaint->accepted_at && $pausedOperatingMinutes > 0) {
+            $complaint->response_deadline_at = $this->operatingHoursService->addOperatingMinutes(
+                $complaint->response_deadline_at,
+                $pausedOperatingMinutes
+            );
+        }
+
+        $pausedSeconds = max(0, (int) Carbon::parse($complaint->sla_paused_at)->diffInSeconds(now(), false));
+        $complaint->sla_paused_seconds = ($complaint->sla_paused_seconds ?? 0) + $pausedSeconds;
+        $complaint->sla_paused_at = null;
+        $complaint->save();
+    }
+
+    /**
      * Periksa apakah SLA terlampaui (dipanggil berkala oleh scheduled job).
      */
     public function checkAndReport(Complaint $complaint): void
@@ -82,7 +132,17 @@ class ComplaintSlaService
             return;
         }
 
-        // Jika SLA sedang dijeda (pending_customer / pause), jam berhenti
+        $lifecycle = app(TicketLifecycleService::class)->classify($complaint);
+        if (in_array($lifecycle['lifecycle_stage'], [
+            TicketLifecycleService::STAGE_QA_REVIEW,
+            TicketLifecycleService::STAGE_ADMIN_APPROVAL,
+            TicketLifecycleService::STAGE_COMPLETED,
+            TicketLifecycleService::STAGE_CANCELLED,
+        ], true)) {
+            return;
+        }
+
+        // Jika SLA sedang dijeda (pending_customer / validasi QA & Admin), jam berhenti
         if ($complaint->sla_paused_at) {
             return;
         }
@@ -111,13 +171,34 @@ class ComplaintSlaService
         ));
         $pausedMinutes = (int) round(($complaint->sla_paused_seconds ?? 0) / 60);
 
-        return $this->operatingHoursService->getSlaProgress(
+        $lifecycle = app(TicketLifecycleService::class)->classify($complaint);
+        $isFinalized = (bool) ($lifecycle['is_admin_finalized'] ?? false);
+        $isWaitingValidation = in_array($lifecycle['lifecycle_stage'], [
+            TicketLifecycleService::STAGE_QA_REVIEW,
+            TicketLifecycleService::STAGE_ADMIN_APPROVAL,
+        ], true);
+
+        $completedAt = $isFinalized
+            ? ($complaint->verified_at ?? $complaint->closed_at ?? $complaint->resolved_at)
+            : null;
+
+        $pausedAt = $complaint->sla_paused_at
+            ?? ($isWaitingValidation
+                ? ($complaint->phase_2_completed_at ?? $complaint->qa_submitted_at ?? $complaint->resolved_at ?? now())
+                : null);
+
+        $progress = $this->operatingHoursService->getSlaProgress(
             $start,
             $target,
-            $complaint->sla_paused_at,
+            $pausedAt,
             $pausedMinutes,
-            $complaint->resolved_at ?? $complaint->closed_at
+            $completedAt
         );
+
+        $progress['pause_reason_type'] = $lifecycle['sla_pause_reason_type'];
+        $progress['is_admin_finalized'] = $isFinalized;
+
+        return $progress;
     }
 
     /**

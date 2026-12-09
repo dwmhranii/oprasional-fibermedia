@@ -93,11 +93,12 @@ class DeviceController extends Controller
 
         if ($request->filled('search')) {
             $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('label', 'like', "%{$search}%")
-                    ->orWhere('device_uuid', 'like', "%{$search}%")
-                    ->orWhereHas('user', function ($uq) use ($search) {
-                        $uq->where('name', 'like', "%{$search}%");
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $likeOp) {
+                $q->where('label', $likeOp, "%{$search}%")
+                    ->orWhere('device_uuid', $likeOp, "%{$search}%")
+                    ->orWhereHas('user', function ($uq) use ($search, $likeOp) {
+                        $uq->where('name', $likeOp, "%{$search}%");
                     });
             });
         }

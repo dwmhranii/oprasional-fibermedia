@@ -107,11 +107,16 @@ export const SalesSubmissionsView: React.FC<SalesSubmissionsViewProps> = ({
   ];
   const [selectedPkgIndex, setSelectedPkgIndex] = useState(1); // Big Diamond default
 
-  // Documents
+  // Documents (4 Berkas Foto Kompresi Maks 2MB)
   const [ktpBase64, setKtpBase64] = useState<string | null>(null);
   const [ktpSizeKb, setKtpSizeKb] = useState<number | null>(null);
   const [kkBase64, setKkBase64] = useState<string | null>(null);
-  const [isCompressingKtp, setIsCompressingKtp] = useState(false);
+  const [kkSizeKb, setKkSizeKb] = useState<number | null>(null);
+  const [houseBase64, setHouseBase64] = useState<string | null>(null);
+  const [houseSizeKb, setHouseSizeKb] = useState<number | null>(null);
+  const [otherBase64, setOtherBase64] = useState<string | null>(null);
+  const [otherSizeKb, setOtherSizeKb] = useState<number | null>(null);
+  const [isCompressingDoc, setIsCompressingDoc] = useState<string | null>(null);
 
   // Duplicate warning state
   const [duplicateWarnings, setDuplicateWarnings] = useState<string[]>([]);
@@ -191,12 +196,12 @@ export const SalesSubmissionsView: React.FC<SalesSubmissionsViewProps> = ({
     }
   };
 
-  // Handle Foto KTP (Kompres 1600 px / <= 600 KB)
-  const handleKtpCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle Unggah 4 Dokumen (Kompresi Sisi Klien Maks 2MB)
+  const handleDocCapture = async (e: React.ChangeEvent<HTMLInputElement>, type: 'ktp' | 'kk' | 'house' | 'other') => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setIsCompressingKtp(true);
+    setIsCompressingDoc(type);
     try {
       const compressed = await compressImageFile(file, true, {
         latitude: currentCoords?.lat,
@@ -206,12 +211,24 @@ export const SalesSubmissionsView: React.FC<SalesSubmissionsViewProps> = ({
         deviceId: deviceUuid,
       });
 
-      setKtpBase64(compressed.base64);
-      setKtpSizeKb(Math.round(compressed.sizeBytes / 1024));
+      const kb = Math.round(compressed.sizeBytes / 1024);
+      if (type === 'ktp') {
+        setKtpBase64(compressed.base64);
+        setKtpSizeKb(kb);
+      } else if (type === 'kk') {
+        setKkBase64(compressed.base64);
+        setKkSizeKb(kb);
+      } else if (type === 'house') {
+        setHouseBase64(compressed.base64);
+        setHouseSizeKb(kb);
+      } else {
+        setOtherBase64(compressed.base64);
+        setOtherSizeKb(kb);
+      }
     } catch (err) {
-      alert('Gagal memproses gambar KTP: ' + (err as Error).message);
+      alert('Gagal memproses gambar: ' + (err as Error).message);
     } finally {
-      setIsCompressingKtp(false);
+      setIsCompressingDoc(null);
     }
   };
 
@@ -225,6 +242,11 @@ export const SalesSubmissionsView: React.FC<SalesSubmissionsViewProps> = ({
 
     if (nik.length !== 16) {
       setFormAlert({ text: 'NIK harus tepat 16 digit.', type: 'error' });
+      return;
+    }
+
+    if (!ktpBase64 || !kkBase64 || !houseBase64) {
+      setFormAlert({ text: 'Wajib melampirkan Foto KTP, KK, dan Foto Rumah pelanggan.', type: 'error' });
       return;
     }
 
@@ -255,6 +277,12 @@ export const SalesSubmissionsView: React.FC<SalesSubmissionsViewProps> = ({
     }
     if (kkBase64) {
       payload.kk_base64 = kkBase64;
+    }
+    if (houseBase64) {
+      payload.rumah_base64 = houseBase64;
+    }
+    if (otherBase64) {
+      payload.lainnya_base64 = otherBase64;
     }
 
     setIsSubmitting(true);
@@ -314,6 +342,11 @@ export const SalesSubmissionsView: React.FC<SalesSubmissionsViewProps> = ({
     setKtpBase64(null);
     setKtpSizeKb(null);
     setKkBase64(null);
+    setKkSizeKb(null);
+    setHouseBase64(null);
+    setHouseSizeKb(null);
+    setOtherBase64(null);
+    setOtherSizeKb(null);
     setDuplicateWarnings([]);
     setFormAlert(null);
   };
@@ -766,34 +799,99 @@ export const SalesSubmissionsView: React.FC<SalesSubmissionsViewProps> = ({
                 </div>
               </div>
 
-              {/* Unggah KTP Kompresi 1600 px / <= 600 KB */}
-              <div className="space-y-2 pt-2 border-t border-slate-800">
+              {/* Unggah 4 Dokumen Kompresi Sisi Klien Maks 2MB */}
+              <div className="space-y-3 pt-2 border-t border-slate-800">
                 <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider block flex items-center gap-1.5">
                   <Camera className="w-3.5 h-3.5" />
-                  4. Foto KTP Pelanggan (Kompresi Maks. 1600px / 600KB)
+                  4. Berkas Dokumen (4 Foto, Kompresi Sisi Klien Maks 2MB)
                 </span>
-                <div className="flex items-center gap-3">
-                  <label className="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl p-3 text-center cursor-pointer">
-                    <span className="text-xs font-semibold text-sky-300 flex items-center justify-center gap-1.5">
-                      <Camera className="w-4 h-4" />
-                      {isCompressingKtp ? 'Mengompres Gambar...' : ktpBase64 ? 'Ganti Foto KTP' : 'Foto / Ambil KTP'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={handleKtpCapture}
-                      className="hidden"
-                    />
-                  </label>
-                  {ktpBase64 && (
-                    <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-emerald-500/50 shrink-0">
-                      <img src={ktpBase64} alt="KTP" className="w-full h-full object-cover" />
-                      <span className="absolute bottom-0 inset-x-0 bg-black/70 text-[9px] text-center text-emerald-300 font-mono">
-                        {ktpSizeKb} KB
+
+                {/* 1. KTP */}
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-slate-300">
+                    <span className="font-semibold">Foto KTP *</span>
+                    {ktpBase64 ? <span className="text-emerald-400 font-mono text-[10px]">{ktpSizeKb} KB</span> : <span className="text-amber-400 text-[10px]">Wajib</span>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl p-2.5 text-center cursor-pointer transition">
+                      <span className="text-xs font-semibold text-sky-300 flex items-center justify-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5" />
+                        {isCompressingDoc === 'ktp' ? 'Mengompres...' : ktpBase64 ? 'Ganti Foto KTP' : 'Foto / Ambil KTP'}
                       </span>
-                    </div>
-                  )}
+                      <input type="file" accept="image/*" capture="environment" onChange={(e) => handleDocCapture(e, 'ktp')} className="hidden" />
+                    </label>
+                    {ktpBase64 && (
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-emerald-500/50 shrink-0">
+                        <img src={ktpBase64} alt="KTP" className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. KK */}
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-slate-300">
+                    <span className="font-semibold">Foto Kartu Keluarga (KK) *</span>
+                    {kkBase64 ? <span className="text-emerald-400 font-mono text-[10px]">{kkSizeKb} KB</span> : <span className="text-amber-400 text-[10px]">Wajib</span>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl p-2.5 text-center cursor-pointer transition">
+                      <span className="text-xs font-semibold text-cyan-300 flex items-center justify-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5" />
+                        {isCompressingDoc === 'kk' ? 'Mengompres...' : kkBase64 ? 'Ganti Foto KK' : 'Foto / Ambil KK'}
+                      </span>
+                      <input type="file" accept="image/*" capture="environment" onChange={(e) => handleDocCapture(e, 'kk')} className="hidden" />
+                    </label>
+                    {kkBase64 && (
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-emerald-500/50 shrink-0">
+                        <img src={kkBase64} alt="KK" className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Rumah */}
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-slate-300">
+                    <span className="font-semibold">Foto Rumah Lokasi Pemasangan *</span>
+                    {houseBase64 ? <span className="text-emerald-400 font-mono text-[10px]">{houseSizeKb} KB</span> : <span className="text-amber-400 text-[10px]">Wajib</span>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl p-2.5 text-center cursor-pointer transition">
+                      <span className="text-xs font-semibold text-amber-300 flex items-center justify-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5" />
+                        {isCompressingDoc === 'house' ? 'Mengompres...' : houseBase64 ? 'Ganti Foto Rumah' : 'Foto / Ambil Rumah'}
+                      </span>
+                      <input type="file" accept="image/*" capture="environment" onChange={(e) => handleDocCapture(e, 'house')} className="hidden" />
+                    </label>
+                    {houseBase64 && (
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-emerald-500/50 shrink-0">
+                        <img src={houseBase64} alt="Rumah" className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 4. Dokumen Lainnya */}
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-slate-300">
+                    <span className="font-semibold">Dokumen Lainnya (Opsional)</span>
+                    {otherBase64 ? <span className="text-emerald-400 font-mono text-[10px]">{otherSizeKb} KB</span> : <span className="text-slate-400 text-[10px]">Opsional</span>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl p-2.5 text-center cursor-pointer transition">
+                      <span className="text-xs font-semibold text-purple-300 flex items-center justify-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5" />
+                        {isCompressingDoc === 'other' ? 'Mengompres...' : otherBase64 ? 'Ganti Dokumen' : 'Foto / Ambil Lainnya'}
+                      </span>
+                      <input type="file" accept="image/*" capture="environment" onChange={(e) => handleDocCapture(e, 'other')} className="hidden" />
+                    </label>
+                    {otherBase64 && (
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-emerald-500/50 shrink-0">
+                        <img src={otherBase64} alt="Lainnya" className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -801,7 +899,7 @@ export const SalesSubmissionsView: React.FC<SalesSubmissionsViewProps> = ({
               <div className="pt-3">
                 <button
                   type="submit"
-                  disabled={isSubmitting || isCompressingKtp}
+                  disabled={isSubmitting || !!isCompressingDoc}
                   className="w-full bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-sky-500/25 flex items-center justify-center gap-2 text-xs transition-all disabled:opacity-50"
                 >
                   {isSubmitting ? (

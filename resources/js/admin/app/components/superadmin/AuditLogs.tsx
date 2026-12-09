@@ -68,14 +68,20 @@ export const AuditLogs: React.FC = () => {
       if (sortOrder) url += `&sort_order=${sortOrder}`;
       
       const response = await apiClient.get<any>(url);
+      const logs = Array.isArray(response) ? response : (Array.isArray(response?.data) ? response.data : []);
       return {
-        logs: response.data || [],
-        meta: response.meta || { current_page: 1, last_page: 1, total: 0 },
+        logs,
+        meta: response?.meta || {
+          current_page: response?.current_page || 1,
+          last_page: response?.last_page || 1,
+          total: response?.total ?? logs.length,
+        },
       };
     },
   });
 
-  const getRoleBadge = (role: string) => {
+  const getRoleBadge = (role: any) => {
+    const roleName = typeof role === 'string' ? role : (role?.name || '');
     const roleConfig: Record<string, { label: string; badgeClass: string }> = {
       sales: { label: 'Sales', badgeClass: 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400 border-blue-200 dark:border-blue-800' },
       admin: { label: 'Admin', badgeClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800' },
@@ -83,8 +89,8 @@ export const AuditLogs: React.FC = () => {
       superadmin: { label: 'Superadmin', badgeClass: 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border-rose-200 dark:border-rose-800' },
     };
 
-    const normRole = (role || '').toLowerCase();
-    const config = roleConfig[normRole] || { label: role || 'Pengguna', badgeClass: 'bg-slate-50 text-slate-700 dark:bg-slate-900/40 dark:text-slate-400 border-slate-200 dark:border-slate-800' };
+    const normRole = roleName.toLowerCase();
+    const config = roleConfig[normRole] || { label: roleName || 'Pengguna', badgeClass: 'bg-slate-50 text-slate-700 dark:bg-slate-900/40 dark:text-slate-400 border-slate-200 dark:border-slate-800' };
 
     return (
       <span className={`inline-flex items-center text-[10px] px-2 py-0.5 rounded-full font-medium border ${config.badgeClass}`}>

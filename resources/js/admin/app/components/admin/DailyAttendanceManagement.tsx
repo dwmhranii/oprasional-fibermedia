@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../ui/card';
@@ -48,6 +49,8 @@ import {
   Smartphone,
   Building2,
   Navigation,
+  Calendar,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 export interface AttendanceItem {
@@ -122,6 +125,7 @@ interface TodayAttendanceData {
 }
 
 export const DailyAttendanceManagement: React.FC = () => {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState('');
@@ -135,7 +139,7 @@ export const DailyAttendanceManagement: React.FC = () => {
   // Review Modal state
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [selectedItemForReview, setSelectedItemForReview] = useState<AttendanceItem | null>(null);
-  const [reviewAction, setReviewAction] = useState<'approve' | 'reject'>('approve');
+  const [reviewAction, setReviewAction] = useState<'' | 'approve' | 'reject'>('');
   const [reviewNotes, setReviewNotes] = useState('');
 
   // Photo viewer modal state
@@ -245,7 +249,7 @@ export const DailyAttendanceManagement: React.FC = () => {
 
   const handleOpenReview = (item: AttendanceItem) => {
     setSelectedItemForReview(item);
-    setReviewAction('approve');
+    setReviewAction('');
     setReviewNotes('');
     setReviewModalOpen(true);
   };
@@ -253,6 +257,11 @@ export const DailyAttendanceManagement: React.FC = () => {
   const handleSubmitReview = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedItemForReview) return;
+
+    if (!reviewAction) {
+      toast.error('Pilih keputusan Setujui atau Tolak terlebih dahulu.');
+      return;
+    }
 
     if (reviewAction === 'reject' && (!reviewNotes || reviewNotes.trim().length === 0)) {
       toast.error('Catatan alasan penolakan absensi wajib diisi.');
@@ -359,6 +368,49 @@ export const DailyAttendanceManagement: React.FC = () => {
             Input Absen Manual
           </Button>
         </div>
+      </div>
+
+      {/* Navigasi Tab Single Door Satu Pintu */}
+      <div className="flex items-center gap-2 border-b border-border pb-3 overflow-x-auto scrollbar-none">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => navigate('/attendance/today')}
+          className="h-8 text-xs font-bold text-primary bg-primary/10 border border-primary/20 cursor-pointer"
+        >
+          <Clock className="w-3.5 h-3.5 mr-1.5 text-primary" />
+          Hari Ini
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/attendance/history')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <Calendar className="w-3.5 h-3.5 mr-1.5 text-primary" />
+          Riwayat Absensi
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/attendance/recap')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-emerald-500" />
+          Rekap Bulanan
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/settings/offices')}
+          className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer"
+        >
+          <Building2 className="w-3.5 h-3.5 mr-1.5 text-blue-500" />
+          Titik Kantor
+        </Button>
       </div>
 
       {/* Wi-Fi Emergency Mode Bypass Banner / Widget (PRD Final v1.2 Bagian 6) */}
@@ -1065,11 +1117,11 @@ export const DailyAttendanceManagement: React.FC = () => {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={reviewMutation.isPending}
+                  disabled={!reviewAction || reviewMutation.isPending}
                   className={
-                    reviewAction === 'approve'
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                      : 'bg-rose-600 hover:bg-rose-700 text-white'
+                    reviewAction === 'reject'
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50'
                   }
                 >
                   {reviewMutation.isPending ? 'Menyimpan...' : 'Simpan Keputusan'}

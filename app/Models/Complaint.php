@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -51,7 +52,6 @@ class Complaint extends Model
         'customer_lat',
         'customer_lng',
         'area',
-        'assigned_team',
         'whatsapp_message',
         'attachments',
         'category',
@@ -101,6 +101,10 @@ class Complaint extends Model
         'reviewed_by',
         'reviewed_at',
         'review_note',
+        'admin_evidence_approvals',
+        'qa_submitted_at',
+        'qa_deadline_at',
+        'qa_bypassed_timeout',
         'is_mass_outage',
         'is_mass',
         'incident_id',
@@ -138,7 +142,11 @@ class Complaint extends Model
         'accepted_at' => 'datetime',
         'response_deadline_at' => 'datetime',
         'reviewed_at' => 'datetime',
+        'qa_submitted_at' => 'datetime',
+        'qa_deadline_at' => 'datetime',
+        'qa_bypassed_timeout' => 'boolean',
         'review_flags' => 'array',
+        'admin_evidence_approvals' => 'array',
     ];
 
     public function getActivitylogOptions(): LogOptions
@@ -224,9 +232,9 @@ class Complaint extends Model
         return $this->hasMany(ComplaintLog::class)->orderBy('id', 'asc');
     }
 
-    public function teamMembers(): HasMany
+    public function teamMembers(): HasManyThrough
     {
-        return $this->hasMany(User::class, 'team', 'assigned_team');
+        return $this->hasManyThrough(User::class, TeamMember::class, 'team_id', 'id', 'assigned_team_id', 'user_id');
     }
 
     public function assignmentLogs(): MorphMany
@@ -258,12 +266,14 @@ class Complaint extends Model
     // ── Scopes ──────────────────────────────────────────────────────
     public function scopeFilter(Builder $query, array $filters): Builder
     {
+        $stageFilter = $filters['lifecycle_stage'] ?? $filters['tab'] ?? null;
+        if (! empty($stageFilter) && $stageFilter !== 'all') {
+            app(\App\Services\TicketLifecycleService::class)->applyComplaintStageFilter($query, (string) $stageFilter);
+        }
+
         if (! empty($filters['status'])) {
             if ($filters['status'] === 'unassigned') {
-                $query->where(function ($q) {
-                    $q->where('status', 'unassigned')
-                        ->orWhere(fn ($sub) => $sub->whereNull('assigned_team_id')->whereIn('status', ['open', 'unassigned']));
-                });
+                app(\App\Services\TicketLifecycleService::class)->applyComplaintStageFilter($query, 'unassigned');
             } elseif ($filters['status'] === 'escalated_to_admin') {
                 $maxOper = (int) (\App\Models\DispatchSetting::getEffective()->max_oper ?? 3);
                 $query->where(function ($q) use ($maxOper) {
@@ -304,7 +314,13 @@ class Complaint extends Model
         }
 
         if (! empty($filters['team']) && $filters['team'] !== 'all') {
-            $query->where('assigned_team', $filters['team']);
+            if (is_numeric($filters['team'])) {
+                $query->where('assigned_team_id', $filters['team']);
+            } else {
+                $query->where('assigned_team_id', function ($sub) use ($filters) {
+                    $sub->select('id')->from('teams')->where('name', $filters['team'])->limit(1);
+                });
+            }
         }
 
         if (isset($filters['is_sla_breached']) && $filters['is_sla_breached'] !== '') {
@@ -328,12 +344,13 @@ class Complaint extends Model
 
         if (! empty($filters['search'])) {
             $search = $filters['search'];
-            $query->where(function ($q) use ($search) {
-                $q->where('ticket_number', 'like', "%{$search}%")
-                    ->orWhere('customer_name', 'like', "%{$search}%")
-                    ->orWhere('customer_phone', 'like', "%{$search}%")
-                    ->orWhere('customer_code', 'like', "%{$search}%")
-                    ->orWhere('subject', 'like', "%{$search}%");
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $likeOp) {
+                $q->where('ticket_number', $likeOp, "%{$search}%")
+                    ->orWhere('customer_name', $likeOp, "%{$search}%")
+                    ->orWhere('customer_phone', $likeOp, "%{$search}%")
+                    ->orWhere('customer_code', $likeOp, "%{$search}%")
+                    ->orWhere('subject', $likeOp, "%{$search}%");
             });
         }
 
@@ -344,8 +361,9 @@ class Complaint extends Model
     public function canTransitionTo(ComplaintStatus $newStatus): bool
     {
         return match ($this->status) {
-            ComplaintStatus::OPEN => in_array($newStatus, [
+            ComplaintStatus::OPEN, ComplaintStatus::UNASSIGNED, ComplaintStatus::ESCALATED_TO_ADMIN => in_array($newStatus, [
                 ComplaintStatus::ASSIGNED,
+                ComplaintStatus::IN_PROGRESS,
                 ComplaintStatus::CLOSED,    // Selesai Remote
                 ComplaintStatus::CANCELLED,
             ]),
@@ -363,6 +381,7 @@ class Complaint extends Model
             ComplaintStatus::PHASE_1_COMPLETED => in_array($newStatus, [
                 ComplaintStatus::IN_PROGRESS,
                 ComplaintStatus::RESOLVED,
+                ComplaintStatus::CLOSED,
                 ComplaintStatus::CANCELLED,
             ]),
             ComplaintStatus::PENDING_CUSTOMER => in_array($newStatus, [
@@ -372,7 +391,7 @@ class Complaint extends Model
             ]),
             ComplaintStatus::RESOLVED => in_array($newStatus, [
                 ComplaintStatus::CLOSED,      // Verifikasi & Close
-                ComplaintStatus::IN_PROGRESS, // Return ke teknisi
+                ComplaintStatus::IN_PROGRESS, // Return / Rework ke teknisi
                 ComplaintStatus::REOPENED,    // Reopen dalam 72 jam
             ]),
             ComplaintStatus::CLOSED => in_array($newStatus, [
@@ -380,6 +399,8 @@ class Complaint extends Model
             ]),
             ComplaintStatus::REOPENED => in_array($newStatus, [
                 ComplaintStatus::ASSIGNED,
+                ComplaintStatus::IN_PROGRESS,
+                ComplaintStatus::UNASSIGNED,
                 ComplaintStatus::CANCELLED,
             ]),
             default => false,
@@ -426,6 +447,37 @@ class Complaint extends Model
         return $this->belongsTo(Team::class, 'assigned_team_id');
     }
 
+    /**
+     * Pisahkan akses relasi $complaint->assignedTeam (Model Team) dengan
+     * atribut string legacy $complaint->assigned_team (nama tim).
+     */
+    public function getAttribute($key)
+    {
+        if ($key === 'assigned_team') {
+            if ($this->relationLoaded('assignedTeam')) {
+                return $this->getRelation('assignedTeam')?->name;
+            }
+
+            if (! empty($this->assigned_team_id)) {
+                return Team::find($this->assigned_team_id)?->name;
+            }
+
+            return null;
+        }
+
+        return parent::getAttribute($key);
+    }
+
+    public function setAssignedTeamAttribute($value): void
+    {
+        if (! empty($value) && empty($this->assigned_team_id)) {
+            $team = Team::where('name', $value)->first();
+            if ($team) {
+                $this->assigned_team_id = $team->id;
+            }
+        }
+    }
+
     public function ticketAttendances(): MorphMany
     {
         return $this->morphMany(TicketAttendance::class, 'attendable');
@@ -439,5 +491,17 @@ class Complaint extends Model
     public function media(): MorphMany
     {
         return $this->morphMany(Media::class, 'mediable');
+    }
+
+    /**
+     * Cek apakah batas waktu 10 menit pengecekan QA/PIC sudah kedaluwarsa.
+     */
+    public function isQaExpired(): bool
+    {
+        if ($this->qa_bypassed_timeout) {
+            return true;
+        }
+
+        return $this->qa_deadline_at && now()->greaterThan($this->qa_deadline_at) && $this->review_status !== 'approved';
     }
 }

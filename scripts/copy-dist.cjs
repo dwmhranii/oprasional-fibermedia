@@ -15,7 +15,8 @@ function copyDirRecursive(src, dest) {
     if (
       entry.name === 'index.php' ||
       entry.name === '.htaccess' ||
-      entry.name === 'storage'
+      entry.name === 'storage' ||
+      entry.name === 'pwa'
     ) {
       continue;
     }
@@ -59,6 +60,51 @@ function cleanOrphanedAssets(distAssetsDir, publicAssetsDir) {
 try {
   cleanOrphanedAssets(path.join('dist', 'assets'), path.join('public', 'assets'));
   copyDirRecursive('dist', 'public');
+
+  // Pastikan direktori fisik public/pwa tidak ada di disk agar PHP built-in web server (artisan serve)
+  // maupun Apache/Nginx tidak memperlakukan /pwa sebagai physical directory / sub-application.
+  // Jalur /pwa dan /pwa/* sepenuhnya ditangani oleh Laravel router di routes/web.php.
+  const pwaDir = path.join('public', 'pwa');
+  if (fs.existsSync(pwaDir)) {
+    try {
+      fs.rmSync(pwaDir, { recursive: true, force: true });
+    } catch (e) {
+      console.warn('[copy-dist] Warning: Could not remove public/pwa directory:', e.message);
+    }
+  }
+
+  // Root sw.js must self-destruct to ensure admin SPA at / is never intercepted
+  const rootSwKiller = `// Self-destruct root-scoped service worker to prevent intercepting admin SPA routes
+self.addEventListener('install', function() {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', function(event) {
+  event.waitUntil(
+    self.registration.unregister().then(function() {
+      return caches.keys();
+    }).then(function(keys) {
+      return Promise.all(
+        keys.map(function(key) {
+          if (!key.startsWith('fm-pwa-')) {
+            return caches.delete(key);
+          }
+        })
+      );
+    }).then(function() {
+      return self.clients.matchAll({ type: 'window' });
+    }).then(function(clients) {
+      clients.forEach(function(client) {
+        if (!client.url.includes('/pwa/')) {
+          client.navigate(client.url);
+        }
+      });
+    })
+  );
+});
+`;
+  fs.writeFileSync(path.join('public', 'sw.js'), rootSwKiller, 'utf8');
+
   console.log('✓ Successfully copied dist assets to public directory.');
 } catch (e) {
   console.error('Error during copy-dist:', e);

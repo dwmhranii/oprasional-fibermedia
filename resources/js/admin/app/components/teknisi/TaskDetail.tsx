@@ -101,6 +101,7 @@ export const TaskDetail: React.FC = () => {
     enabled: !!id,
     staleTime: 1000 * 5, // 5 seconds
     refetchInterval: 5000, // React Query polling for team sync
+    refetchIntervalInBackground: false,
   });
 
   const getStatusBadge = (status: string) => {

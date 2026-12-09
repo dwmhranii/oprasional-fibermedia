@@ -14,7 +14,7 @@ class SlaSettingController extends Controller
      */
     public function index(): JsonResponse
     {
-        $settings = SlaSetting::orderByRaw("CASE priority WHEN 'critical' THEN 1 WHEN 'high' THEN 2 ELSE 3 END")
+        $settings = SlaSetting::orderByRaw("CASE priority WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 WHEN 'low' THEN 4 WHEN 'psb' THEN 5 ELSE 6 END")
             ->get()
             ->map(function (SlaSetting $s) {
                 return [
@@ -23,7 +23,10 @@ class SlaSettingController extends Controller
                     'priority_label' => match (strtolower($s->priority)) {
                         'critical' => 'Kritis',
                         'high' => 'Tinggi',
-                        default => 'Sedang',
+                        'medium' => 'Sedang',
+                        'low' => 'Rendah',
+                        'psb' => 'Pasang Baru (PSB)',
+                        default => ucfirst($s->priority),
                     },
                     'resolution_hours' => (int) $s->resolution_hours,
                     'resolution_minutes' => (int) $s->resolution_minutes,

@@ -15,7 +15,7 @@ import {
   ShieldAlert,
   User,
 } from 'lucide-react';
-import type { Device } from '../../../shared/types/api.generated';
+import type { Device } from '@shared/types/api.generated';
 
 export const DeviceManagement: React.FC = () => {
   const queryClient = useQueryClient();
@@ -37,7 +37,7 @@ export const DeviceManagement: React.FC = () => {
     },
   });
 
-  const devices: Device[] = devicesResponse?.data || [];
+  const devices: Device[] = Array.isArray(devicesResponse) ? devicesResponse : (devicesResponse?.data || []);
   const meta = devicesResponse?.meta;
 
   const approveMutation = useMutation({

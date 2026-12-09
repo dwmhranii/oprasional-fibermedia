@@ -2,10 +2,17 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { Navigate } from 'react-router-dom';
 import type { User } from '../types';
 import { authService } from '../lib/authService';
-import { apiClient, hasToken, removeToken, getLoginTimestamp, removeLoginTimestamp } from '../lib/api';
+import { apiClient, hasToken, removeToken, removeLoginTimestamp, TOKEN_KEY, ACTIVITY_KEY } from '../lib/api';
 import { userToFrontend } from '../lib/mappers';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import {
+  useIdleTimeout,
+  isIdleExpired,
+  recordUserActivity,
+  clearUserActivity,
+  IDLE_TIMEOUT_MESSAGE,
+} from '../../../shared/hooks/useIdleTimeout';
 
 // Storage key for user data (fm-admin: prefix untuk isolasi origin)
 const USER_KEY = 'fm-admin:auth_user';
@@ -59,17 +66,36 @@ const removeStoredUser = (): void => {
 };
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [initialIdleExpired] = useState<boolean>(() => {
+    if (hasToken() && isIdleExpired(ACTIVITY_KEY)) {
+      removeStoredUser();
+      removeToken();
+      removeLoginTimestamp();
+      clearUserActivity(ACTIVITY_KEY);
+      return true;
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    if (initialIdleExpired) {
+      const t = window.setTimeout(() => {
+        toast.warning(IDLE_TIMEOUT_MESSAGE, { duration: 6000 });
+      }, 150);
+      return () => window.clearTimeout(t);
+    }
+  }, [initialIdleExpired]);
+
   const [user, setUser] = useState<User | null>(() => {
     try {
       if (hasToken()) {
         const storedUser = getStoredUser();
         if (storedUser) {
-          const loginAt = getLoginTimestamp();
-          const SESSION_DURATION_MS = 4 * 60 * 60 * 1000;
-          if (loginAt !== null && Date.now() - loginAt >= SESSION_DURATION_MS) {
+          if (isIdleExpired(ACTIVITY_KEY)) {
             removeStoredUser();
             removeToken();
             removeLoginTimestamp();
+            clearUserActivity(ACTIVITY_KEY);
             return null;
           }
           const isSuper = Boolean(
@@ -128,18 +154,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * Unified logout side-effects.
    */
   const performLogout = useCallback(
-    (showToast: boolean = false) => {
+    (showToast: boolean = false, message?: string) => {
       setUser(null);
       setPermissions([]);
       setIsSuperadmin(false);
       removeStoredUser();
       removeToken();
       removeLoginTimestamp();
+      clearUserActivity(ACTIVITY_KEY);
       queryClient.clear();
       setIsLoading(false);
       if (showToast) {
-        toast.error('Sesi Anda telah berakhir. Silakan login kembali.', {
-          duration: 5000,
+        toast.error(message || 'Sesi Anda telah berakhir. Silakan login kembali.', {
+          duration: 6000,
         });
       }
     },
@@ -202,17 +229,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [isSuperadmin, permissions, user]
   );
 
-  // Poll expiry and sync /api/me on focus, every 5 minutes, and on 403
-  useEffect(() => {
-    const SESSION_DURATION_MS = 4 * 60 * 60 * 1000; // 4 hours
-
-    const expiryInterval = setInterval(() => {
-      const loginAt = getLoginTimestamp();
-      if (loginAt !== null && Date.now() - loginAt >= SESSION_DURATION_MS) {
-        performLogout(true);
+  // Auto-logout otomatis setelah 2 jam tanpa interaksi pengguna
+  useIdleTimeout({
+    isAuthenticated: !!user && hasToken(),
+    activityKey: ACTIVITY_KEY,
+    tokenKey: TOKEN_KEY,
+    onTimeout: async () => {
+      try {
+        if (hasToken()) {
+          await authService.logout();
+        }
+      } catch {
+        // Abaikan error jaringan saat sesi sudah berakhir
+      } finally {
+        performLogout(true, IDLE_TIMEOUT_MESSAGE);
       }
-    }, 60_000);
+    },
+    onHeartbeat: async () => {
+      if (hasToken()) {
+        await apiClient.post('/auth/heartbeat');
+      }
+    },
+  });
 
+  // Sync /api/me on focus, every 5 minutes, and on 403
+  useEffect(() => {
     // Initial fetch if logged in
     if (hasToken()) {
       refetchMe();
@@ -249,7 +290,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.addEventListener('focus', handleFocus);
 
     return () => {
-      clearInterval(expiryInterval);
       clearInterval(meInterval);
       window.removeEventListener('unauthorized', handleUnauthorized);
       window.removeEventListener('unauthorized-403', handle403);
@@ -285,6 +325,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setIsSuperadmin(isSuper);
       localStorage.setItem(IS_SUPERADMIN_KEY, String(isSuper));
+      recordUserActivity(ACTIVITY_KEY);
 
       await refetchMe();
       return { success: true };

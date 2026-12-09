@@ -16,11 +16,12 @@ const getApiBaseUrl = (): string => {
 export const API_BASE_URL = getApiBaseUrl();
 
 // Token storage keys (fm-admin: prefix untuk isolasi origin)
-const TOKEN_KEY = 'fm-admin:auth_token';
+export const TOKEN_KEY = 'fm-admin:auth_token';
 const TOKEN_TYPE_KEY = 'fm-admin:auth_token_type';
 
-// Login timestamp key (used for 4-hour session expiry)
+// Login & activity timestamp keys (used for 2-hour idle auto-logout)
 const LOGIN_AT_KEY = 'fm-admin:auth_login_at';
+export const ACTIVITY_KEY = 'fm-admin:auth_last_activity_at';
 
 /**
  * Get stored JWT token
@@ -150,7 +151,7 @@ const getDefaultHeaders = (includeAuth: boolean = true, isFormData: boolean = fa
 /**
  * Handle API response
  */
-const handleResponse = async <T>(response: Response): Promise<T> => {
+const handleResponse = async <T>(response: Response, unwrap: boolean = true): Promise<T> => {
     const contentType = response.headers.get('content-type');
     let data: any = null;
     if (contentType && contentType.includes('application/json')) {
@@ -173,7 +174,7 @@ const handleResponse = async <T>(response: Response): Promise<T> => {
     }
 
     // Unpacking envelope if it matches standard Laravel wrapper { success: true, data: { ... } }
-    if (data && typeof data === 'object' && 'success' in data && 'data' in data) {
+    if (unwrap && data && typeof data === 'object' && 'success' in data && 'data' in data) {
         return data.data as T;
     }
 
@@ -189,10 +190,11 @@ export const apiClient = {
      */
     get: async <T>(
         endpoint: string,
-        optionsOrAuth: { params?: Record<string, any> } | boolean = true,
+        optionsOrAuth: { params?: Record<string, any>; unwrap?: boolean } | boolean = true,
         includeAuth: boolean = true
     ): Promise<T> => {
         const auth = typeof optionsOrAuth === 'boolean' ? optionsOrAuth : includeAuth;
+        const unwrap = typeof optionsOrAuth === 'object' && optionsOrAuth?.unwrap !== undefined ? optionsOrAuth.unwrap : true;
         let url = `${API_BASE_URL}${endpoint}`;
         if (typeof optionsOrAuth === 'object' && optionsOrAuth?.params) {
             const queryParams = new URLSearchParams();
@@ -210,7 +212,7 @@ export const apiClient = {
             method: 'GET',
             headers: getDefaultHeaders(auth),
         });
-        return handleResponse<T>(response);
+        return handleResponse<T>(response, unwrap);
     },
 
     /**

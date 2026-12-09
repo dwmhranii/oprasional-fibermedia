@@ -51,16 +51,16 @@ export const ComplaintFilterBar: React.FC<ComplaintFilterBarProps> = ({
   );
 
   return (
-    <div className={`bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-gray-200 dark:border-slate-800 shadow-xs space-y-3 ${className}`}>
+    <div className={`bg-card p-3.5 rounded-xl border border-border shadow-xs space-y-3 ${className}`}>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
         {/* Search Input */}
         <div className="relative">
-          <Search className="w-4 h-4 text-gray-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
             value={filters.search || ''}
             onChange={handleSearch}
             placeholder="Cari tiket, pelanggan, no HP..."
-            className="pl-9 text-xs h-9 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="pl-9 text-xs h-9 bg-background border-border text-foreground placeholder:text-muted-foreground"
           />
         </div>
 
@@ -70,15 +70,17 @@ export const ComplaintFilterBar: React.FC<ComplaintFilterBarProps> = ({
             <select
               value={filters.status || ''}
               onChange={(e) => handleStatusChange(e.target.value)}
-              className="w-full text-xs h-9 rounded-md border border-gray-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 text-gray-700 dark:text-slate-200 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              className="w-full text-xs h-9 rounded-md border border-border bg-background px-3 text-foreground shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="">Semua Status</option>
-              <option value="open">Baru (Open)</option>
+              <option value="open">Pengaduan Baru</option>
+              <option value="unassigned">Belum Ditugaskan</option>
               <option value="assigned">Ditugaskan</option>
               <option value="in_progress">Dikerjakan</option>
-              <option value="pending_customer">Pending Pelanggan</option>
-              <option value="resolved">Selesai Teknisi</option>
-              <option value="closed">Ditutup (Closed)</option>
+              <option value="pending_customer">Pending / Dijeda</option>
+              <option value="phase_1_completed">Menunggu Validasi</option>
+              <option value="resolved">Menunggu Approval Admin</option>
+              <option value="closed">Selesai (Ditutup)</option>
               <option value="cancelled">Dibatalkan</option>
               <option value="reopened">Dibuka Kembali</option>
             </select>

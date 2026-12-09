@@ -53,9 +53,7 @@ class LockPhase2RequirementsCommand extends Command
 
         // 2. Periksa Complaints yang berstatus in_progress atau phase_1_completed tanpa phase2_requirements
         $complaints = Complaint::whereIn('status', [ComplaintStatus::IN_PROGRESS, ComplaintStatus::PHASE_1_COMPLETED])
-            ->where(function ($q) {
-                $q->whereNotNull('assigned_team_id')->orWhereNotNull('assigned_team');
-            })
+            ->whereNotNull('assigned_team_id')
             ->get();
 
         foreach ($complaints as $complaint) {

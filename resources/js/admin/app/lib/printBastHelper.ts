@@ -74,7 +74,7 @@ export const extractBastData = (inputData: any) => {
   };
 
   const findSignature = () => {
-    const fromSig = data.customer_signature_path || data.customer_signature_url || taskObj.customer_signature_path || taskObj.customer_signature_url || evidenceObj.signature_path || evidenceObj.signature_url || evidenceObj.customer_signature || data.signature_url || data.signature_path;
+    const fromSig = data.customer_signature_url || data.customer_signature_path || taskObj.customer_signature_url || taskObj.customer_signature_path || evidenceObj.signature_url || evidenceObj.signature_path || evidenceObj.customer_signature || data.signature_url || data.signature_path;
     if (fromSig) return fromSig;
     const doc = docs.find((d: any) => ['signature', 'customer_signature', 'ttd', 'sign'].includes(d.document_type || d.type));
     if (doc) return doc.file_url || doc.file_path || doc.url || doc.path;
@@ -526,9 +526,28 @@ export const printBastDocument = (submission: any, taskData?: any) => {
 
   <script>
     window.onload = function() {
-      setTimeout(function() {
-        window.print();
-      }, 300);
+      var imgs = Array.prototype.slice.call(document.images || []);
+      var printed = false;
+      function doPrint() {
+        if (printed) return;
+        printed = true;
+        setTimeout(function() { window.print(); }, 250);
+      }
+      if (imgs.length === 0) { doPrint(); return; }
+      var remaining = imgs.length;
+      function onDone() {
+        remaining--;
+        if (remaining <= 0) doPrint();
+      }
+      imgs.forEach(function(img) {
+        if (img.complete) {
+          onDone();
+        } else {
+          img.addEventListener('load', onDone);
+          img.addEventListener('error', onDone);
+        }
+      });
+      setTimeout(doPrint, 2500);
     };
   </script>
 </body>

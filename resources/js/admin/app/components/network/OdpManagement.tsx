@@ -21,12 +21,18 @@ import {
   ArrowRight,
   ShieldAlert,
 } from 'lucide-react';
-import type { Odp, Odc, OperationalStatus, OdpPortItem } from '../../../shared/types/api.generated';
+import type { Odp, Odc, OperationalStatus, OdpPortItem } from '@shared/types/api.generated';
 import { formatCoordinate } from '@shared/lib/formatters';
+import { FilterBar } from '@shared/ui/FilterBar';
+import { useAuth } from '../../context/AuthContext';
 import { NodeStatusChangeModal } from './NodeStatusChangeModal';
 
 export const OdpManagement: React.FC = () => {
   const queryClient = useQueryClient();
+  const { can, isSuperadmin } = useAuth();
+  const canManage = isSuperadmin || can('network.manage');
+  const canApprove = isSuperadmin || can('network.approve') || canManage;
+
   const [search, setSearch] = useState('');
   const [odcFilter, setOdcFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -195,14 +201,14 @@ export const OdpManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Section Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Grid className="w-7 h-7 text-indigo-600" />
+          <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+            <Grid className="w-5 h-5 text-primary" />
             Manajemen ODP (Optical Distribution Point)
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
             Visualisasi kotak port 1..port_capacity, persetujuan pergeseran koordinat teknisi, dan pemantauan utilisasi fiber.
           </p>
         </div>
@@ -213,84 +219,83 @@ export const OdpManagement: React.FC = () => {
             size="sm"
             onClick={() => refetch()}
             disabled={isLoading}
+            className="text-xs h-9"
           >
-            <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} />
             Muat Ulang
           </Button>
-          <Button
-            size="sm"
-            onClick={openCreateModal}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white"
-          >
-            <Plus className="w-4 h-4 mr-1.5" />
-            Tambah ODP
-          </Button>
+          {canManage && (
+            <Button
+              size="sm"
+              onClick={openCreateModal}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs h-9"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1.5" />
+              Tambah ODP
+            </Button>
+          )}
         </div>
       </div>
 
       {/* Filter Bar */}
-      <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
-        <CardContent className="p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative flex-1 w-full">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Cari kode ODP, nama, atau alamat..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              className="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+      <FilterBar
+        searchQuery={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
+        searchPlaceholder="Cari kode ODP, nama, atau alamat..."
+        onReset={() => {
+          setSearch('');
+          setOdcFilter('all');
+          setStatusFilter('all');
+          setApprovalFilter('all');
+          setPage(1);
+        }}
+      >
+        <select
+          value={odcFilter}
+          onChange={(e) => {
+            setOdcFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-9 px-3 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+        >
+          <option value="all">Semua ODC</option>
+          {odcList.map((odc) => (
+            <option key={odc.id} value={odc.id}>
+              {odc.code} - {odc.name}
+            </option>
+          ))}
+        </select>
 
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <select
-              value={odcFilter}
-              onChange={(e) => {
-                setOdcFilter(e.target.value);
-                setPage(1);
-              }}
-              className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="all">Semua ODC</option>
-              {odcList.map((odc) => (
-                <option key={odc.id} value={odc.id}>
-                  {odc.code} - {odc.name}
-                </option>
-              ))}
-            </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-9 px-3 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+        >
+          <option value="all">Semua Status</option>
+          <option value="normal">Normal</option>
+          <option value="disrupted">Gangguan</option>
+          <option value="cut">Putus</option>
+        </select>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="all">Semua Status</option>
-              <option value="normal">Normal</option>
-              <option value="disrupted">Gangguan</option>
-              <option value="cut">Putus</option>
-            </select>
-
-            <select
-              value={approvalFilter}
-              onChange={(e) => {
-                setApprovalFilter(e.target.value);
-                setPage(1);
-              }}
-              className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="all">Semua Approval</option>
-              <option value="approved">Disetujui</option>
-              <option value="pending">Menunggu Persetujuan</option>
-            </select>
-          </div>
-        </CardContent>
-      </Card>
+        <select
+          value={approvalFilter}
+          onChange={(e) => {
+            setApprovalFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-9 px-3 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+        >
+          <option value="all">Semua Approval</option>
+          <option value="approved">Disetujui</option>
+          <option value="pending">Menunggu Persetujuan</option>
+        </select>
+      </FilterBar>
 
       {/* Grid of ODPs */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -386,30 +391,32 @@ export const OdpManagement: React.FC = () => {
 
                 {/* Relocation alert if technician proposed coordinates */}
                 {hasRelocation && (
-                  <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] flex items-center justify-between">
+                  <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-[11px] flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600" />
+                      <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
                       <span>Usulan geser titik koordinat</span>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => openApprovalModal(odp)}
-                      className="h-6 px-2 text-[10px] border-amber-400 text-amber-900 hover:bg-amber-100"
-                    >
-                      Tinjau
-                    </Button>
+                    {canApprove && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openApprovalModal(odp)}
+                        className="h-6 px-2 text-[10px] border-amber-400 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950"
+                      >
+                        Tinjau
+                      </Button>
+                    )}
                   </div>
                 )}
 
                 {/* Actions */}
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div className="pt-2 border-t border-border flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => openPortVisualizer(odp)}
-                      className="h-7 text-xs text-indigo-600 dark:text-indigo-400 border-indigo-200 hover:bg-indigo-50 dark:hover:bg-indigo-950"
+                      className="h-7 text-xs text-primary border-primary/20 hover:bg-primary/10"
                     >
                       <Grid className="w-3.5 h-3.5 mr-1" />
                       Kotak Port
@@ -434,28 +441,30 @@ export const OdpManagement: React.FC = () => {
                     </Button>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => openEditModal(odp)}
-                      className="h-7 w-7 p-0 text-slate-500 hover:text-indigo-600"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        if (confirm(`Hapus ODP ${odp.code}?`)) {
-                          deleteMutation.mutate(odp.id);
-                        }
-                      }}
-                      className="h-7 w-7 p-0 text-slate-500 hover:text-rose-600"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
+                  {canManage && (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openEditModal(odp)}
+                        className="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          if (confirm(`Hapus ODP ${odp.code}?`)) {
+                            deleteMutation.mutate(odp.id);
+                          }
+                        }}
+                        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

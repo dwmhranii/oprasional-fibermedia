@@ -34,20 +34,35 @@ class DocumentReviewNotification extends Notification
     public function toArray(object $notifiable): array
     {
         $statusMap = [
-            'rejected' => 'Rejected',
-            'needs_revision' => 'Needs Revision',
-            'approved' => 'Approved',
+            'rejected' => 'Ditolak',
+            'needs_revision' => 'Perlu Revisi',
+            'approved' => 'Diterima',
         ];
-        $humanStatus = $statusMap[$this->document->status] ?? 'Reviewed';
+        $humanStatus = $statusMap[$this->document->status] ?? 'Ditinjau';
+        $docLabels = [
+            'ktp' => 'Foto KTP',
+            'kk' => 'Kartu Keluarga (KK)',
+            'rumah' => 'Foto Rumah',
+            'lainnya' => 'Dokumen Lainnya',
+        ];
+        $docLabel = $docLabels[$this->document->document_type] ?? strtoupper((string) $this->document->document_type);
+        $notes = $this->document->reviews()->latest()->first()?->review_notes;
+        $subNumber = $this->document->submission?->submission_number ?? "#{$this->document->submission_id}";
+        $message = "Berkas {$docLabel} pada pengajuan {$subNumber} berstatus {$humanStatus}.";
+        if ($notes) {
+            $message .= " Catatan: {$notes}";
+        }
 
         return [
             'type' => 'document_review',
+            'title' => 'Tinjauan Berkas Pengajuan PSB',
             'submission_id' => $this->document->submission_id,
             'document_id' => $this->document->id,
             'document_type' => $this->document->document_type,
             'status' => $this->document->status,
-            'message' => "Your document {$this->document->document_type} for Submission {$this->document->submission->submission_number} has been marked as {$humanStatus}.",
-            'notes' => $this->document->reviews()->latest()->first()?->review_notes,
+            'message' => $message,
+            'notes' => $notes,
+            'url' => '/pwa?tab=sales',
         ];
     }
 }

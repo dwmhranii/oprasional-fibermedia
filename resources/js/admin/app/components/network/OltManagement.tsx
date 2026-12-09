@@ -20,6 +20,8 @@ import {
   Check,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { FilterBar } from '@shared/ui/FilterBar';
+import { useAuth } from '../../context/AuthContext';
 import { NodeStatusChangeModal } from './NodeStatusChangeModal';
 
 interface OltItem {
@@ -40,6 +42,9 @@ interface OltItem {
 export const OltManagement: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { can, isSuperadmin } = useAuth();
+  const canManage = isSuperadmin || can('network.manage');
+
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOlt, setEditingOlt] = useState<OltItem | null>(null);
@@ -166,16 +171,14 @@ export const OltManagement: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Search & Actions Toolbar */}
+      {/* Filter Bar & Actions Toolbar */}
       <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Cari nama, kode, IP, atau lokasi OLT..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 text-foreground"
+        <div className="w-full sm:flex-1">
+          <FilterBar
+            searchQuery={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Cari nama, kode, IP, atau lokasi OLT..."
+            onReset={() => setSearch('')}
           />
         </div>
 
@@ -185,16 +188,18 @@ export const OltManagement: React.FC = () => {
             size="sm"
             onClick={() => refetch()}
             disabled={isFetching}
-            className="flex items-center gap-1.5"
+            className="flex items-center gap-1.5 h-9 text-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
             <span>Segarkan</span>
           </Button>
 
-          <Button size="sm" onClick={openCreateModal} className="flex items-center gap-1.5">
-            <Plus className="w-4 h-4" />
-            <span>Tambah OLT</span>
-          </Button>
+          {canManage && (
+            <Button size="sm" onClick={openCreateModal} className="flex items-center gap-1.5 h-9 text-xs">
+              <Plus className="w-4 h-4" />
+              <span>Tambah OLT</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -315,26 +320,30 @@ export const OltManagement: React.FC = () => {
                         </button>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            onClick={() => openEditModal(olt)}
-                            title="Ubah OLT"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                            onClick={() => handleDelete(olt)}
-                            title="Hapus OLT"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        </div>
+                        {canManage ? (
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                              onClick={() => openEditModal(olt)}
+                              title="Ubah OLT"
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-destructive hover:text-destructive/90 hover:bg-destructive/10"
+                              onClick={() => handleDelete(olt)}
+                              title="Hapus OLT"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">-</span>
+                        )}
                       </td>
                     </tr>
                   ))

@@ -29,23 +29,13 @@ class IdentifierGenerator
      */
     public static function generateCustomerCode(?int $sequenceNumber = null, ?\DateTimeInterface $date = null): string
     {
-        $d = $date ? Carbon::parse($date) : now();
-        $yearMonth = $d->format('Ym');
-
         if ($sequenceNumber !== null) {
-            return sprintf('FMP-%s-%04d', $yearMonth, $sequenceNumber);
+            $d = $date ? Carbon::parse($date) : now();
+            $yearMonth = $d->format('Ym');
+            return sprintf('FM-%s-%04d', $yearMonth, $sequenceNumber);
         }
 
-        $count = Customer::count() + 1;
-        $code = sprintf('FMP-%s-%04d', $yearMonth, $count);
-
-        // Ensure uniqueness
-        while (Customer::where('customer_code', $code)->exists()) {
-            $count++;
-            $code = sprintf('FMP-%s-%04d', $yearMonth, $count);
-        }
-
-        return $code;
+        return app(\App\Services\NumberingService::class)->generate('customer', $date);
     }
 
     /**

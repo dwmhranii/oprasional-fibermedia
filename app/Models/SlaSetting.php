@@ -41,10 +41,12 @@ class SlaSetting extends Model
             return (int) $setting->resolution_minutes;
         }
 
-        // Bawaan PRD Final v1.2: Kritis 3 jam (180m), Tinggi 6 jam (360m), Sedang 24 jam (1440m)
+        // Bawaan PRD Final v1.2: Kritis 3 jam (180m), Tinggi 6 jam (360m), Sedang 24 jam (1440m), Rendah 48 jam (2880m), PSB 24 jam (1440m)
         return match (strtolower($priority)) {
             'critical', 'kritis' => 180,
             'high', 'tinggi' => 360,
+            'low', 'rendah' => 2880,
+            'psb' => 1440,
             default => 1440,
         };
     }

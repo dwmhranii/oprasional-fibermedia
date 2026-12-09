@@ -352,37 +352,51 @@ class MenuService
 
             // 2. pengaduan butuh tindakan = belum ditugaskan + diteruskan ke admin + perlu ditinjau (Izin: complaints.view)
             if ($this->hasPermissionSafely($user, 'complaints.view', $isSuperadmin)) {
-                $complaintsCount = Complaint::where(function ($q) {
-                    $q->whereIn('status', ['unassigned', 'escalated_to_admin', 'phase_1_completed'])
-                        ->orWhere(fn ($sub) => $sub->where('status', 'open')->whereNull('assigned_team_id'));
-                })->count();
+                $complaintsCount = Complaint::whereNull('closed_at')
+                    ->whereNull('verified_at')
+                    ->whereNotIn('status', ['closed', 'cancelled', 'rejected'])
+                    ->where(function ($q) {
+                        $q->whereIn('status', ['unassigned', 'escalated_to_admin', 'phase_1_completed'])
+                            ->orWhereIn('review_status', ['pending_qa', 'needs_review', 'approved', 'flagged', 'expired_to_admin'])
+                            ->orWhere(fn ($sub) => $sub->where('status', 'open')->whereNull('assigned_team_id'));
+                    })->count();
                 $badges['complaints_action_needed'] = $complaintsCount;
                 // Kompatibilitas mundur
                 $badges['open_complaints'] = $complaintsCount;
             }
 
-            // 3. PSB butuh tindakan = belum ditugaskan + diteruskan ke admin + perlu ditinjau (Izin: psb.view)
+            // 3. PSB butuh tindakan = Menunggu ACC (Sales) + belum ditugaskan + diteruskan ke admin + perlu ditinjau (Izin: psb.view)
             if ($this->hasPermissionSafely($user, 'psb.view', $isSuperadmin)) {
-                $psbCount = Task::where(function ($q) {
-                    $q->whereIn('status', ['unassigned', 'escalated_to_admin', 'phase_1_submitted'])
-                        ->orWhere(fn ($sub) => $sub->where('status', 'pending')->whereNull('assigned_team_id'));
-                })->count();
+                $pendingSubmissions = Submission::whereIn('status', ['pending', 'pending_validation', 'menunggu_acc'])->count();
+                $taskCount = Task::whereNull('completed_at')
+                    ->whereNotIn('status', ['completed', 'closed', 'cancelled', 'failed'])
+                    ->where(function ($q) {
+                        $q->whereIn('status', ['unassigned', 'escalated_to_admin', 'phase_1_submitted'])
+                            ->orWhereIn('review_status', ['pending_qa', 'needs_review', 'approved', 'flagged', 'expired_to_admin'])
+                            ->orWhere(fn ($sub) => $sub->where('status', 'pending')->whereNull('assigned_team_id'));
+                    })->count();
+                $psbCount = $pendingSubmissions + $taskCount;
                 $badges['psb_action_needed'] = $psbCount;
                 // Kompatibilitas mundur
                 $badges['pending_provisionings'] = $psbCount;
             }
 
-            // 4. Work Order = perlu ditinjau (Izin: workorders.view)
+            // 4. Work Order = perlu ditinjau (QA/PIC & Approval Admin) (Izin: workorders.view)
             if ($this->hasPermissionSafely($user, 'workorders.view', $isSuperadmin)) {
-                $taskReviewCount = Task::where(function ($q) {
-                    $q->where('status', 'phase_1_submitted')
-                        ->orWhere('review_status', 'needs_review');
-                })->count();
+                $taskReviewCount = Task::whereNull('completed_at')
+                    ->whereNotIn('status', ['completed', 'closed', 'cancelled', 'failed'])
+                    ->where(function ($q) {
+                        $q->where('status', 'phase_1_submitted')
+                            ->orWhereIn('review_status', ['pending_qa', 'needs_review', 'approved', 'flagged', 'expired_to_admin']);
+                    })->count();
 
-                $complaintReviewCount = Complaint::where(function ($q) {
-                    $q->where('status', 'phase_1_completed')
-                        ->orWhere('review_status', 'needs_review');
-                })->count();
+                $complaintReviewCount = Complaint::whereNull('closed_at')
+                    ->whereNull('verified_at')
+                    ->whereNotIn('status', ['closed', 'cancelled', 'rejected'])
+                    ->where(function ($q) {
+                        $q->where('status', 'phase_1_completed')
+                            ->orWhereIn('review_status', ['pending_qa', 'needs_review', 'approved', 'flagged', 'expired_to_admin']);
+                    })->count();
 
                 $badges['workorders_review'] = $taskReviewCount + $complaintReviewCount;
                 // Kompatibilitas mundur

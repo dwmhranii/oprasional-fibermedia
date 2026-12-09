@@ -16,6 +16,7 @@ return new class extends Migration
             if ($driver === 'mysql') {
                 DB::statement("ALTER TABLE daily_attendances MODIFY COLUMN status VARCHAR(30) NOT NULL DEFAULT 'alpa'");
             } elseif ($driver === 'pgsql') {
+                DB::statement("ALTER TABLE daily_attendances DROP CONSTRAINT IF EXISTS daily_attendances_status_check");
                 DB::statement("ALTER TABLE daily_attendances ALTER COLUMN status TYPE VARCHAR(30)");
             }
 

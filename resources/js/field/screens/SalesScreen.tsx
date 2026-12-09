@@ -4,6 +4,7 @@ import { PsbSubmission, WorkOrder } from '../types';
 import { INITIAL_PACKAGES, INITIAL_ODPS } from '../data/mockData';
 import { CameraCaptureModal } from '../components/CameraCaptureModal';
 import { PsbLocationPickerMap } from '../components/PsbLocationPickerMap';
+import { PsbDetailModal } from '../components/PsbDetailModal';
 import {
   MALANG_REGIONS,
   getDistrictsByCity,
@@ -11,6 +12,7 @@ import {
   formatFullAddress,
 } from '../data/malangRegions';
 import { ProcessedPhotoResult } from '../utils/watermark';
+import { compressImageFile } from '../../shared/cameraHelper';
 import { Badge, Button } from '../design-system';
 import {
   UserPlus,
@@ -27,6 +29,10 @@ import {
   Layers,
   Sparkles,
   Plus,
+  Upload,
+  FileText,
+  Trash2,
+  Send,
 } from 'lucide-react';
 
 interface SalesScreenProps {
@@ -40,7 +46,9 @@ export const formatSubmissionStatus = (status: PsbSubmission['status']): string 
     case 'submitted':
       return 'Terkirim';
     case 'admin_validation':
-      return 'Validasi Admin';
+      return 'Menunggu Validasi Admin';
+    case 'need_info':
+      return 'Perlu Info / Revisi';
     case 'scheduled':
       return 'Dijadwalkan Pasang';
     case 'installed':
@@ -54,9 +62,11 @@ export const formatSubmissionStatus = (status: PsbSubmission['status']): string 
 
 export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }) => {
   const {
+    token,
     currentUser,
     salesSubmissions,
     submitPsb,
+    updatePsb,
     checkDuplicateSales,
     collectorVisits,
     recordCollectorVisit,
@@ -70,8 +80,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'list' | 'new_form'>(initialMode);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'admin_validation' | 'scheduled' | 'installed'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'admin_validation' | 'need_info' | 'scheduled' | 'installed'>('all');
   const [formStep, setFormStep] = useState<number>(1);
+  const [editingSubmission, setEditingSubmission] = useState<PsbSubmission | null>(null);
 
   const isDark = themeMode === 'dark';
 
@@ -88,6 +99,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
   }, [initialMode]);
 
   // Approval state for Admin
+  const [selectedSubForDetail, setSelectedSubForDetail] = useState<PsbSubmission | null>(null);
   const [approvingSub, setApprovingSub] = useState<PsbSubmission | null>(null);
   const [assignOdp, setAssignOdp] = useState<string>(INITIAL_ODPS[0].name);
   const [assignPort, setAssignPort] = useState<number>(1);
@@ -117,10 +129,18 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
 
   // Fetch Live Package Catalog from Admin API
   useEffect(() => {
+    if (!token) return;
     let isMounted = true;
     const loadPackages = async () => {
       try {
-        const res = await fetch('/api/packages');
+        const res = await fetch('/api/packages', {
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            'X-Client-Type': 'pwa',
+          },
+        });
+        if (!res.ok) return;
         const json = await res.json();
         if (
           isMounted &&
@@ -130,15 +150,22 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
         ) {
           const activePkgs = json.data.packages
             .filter((p: any) => p.is_active !== false)
-            .map((p: any) => ({
-              id: p.id,
-              name: p.name,
-              speed: `${p.speed_mbps || 0} Mbps`,
-              speed_mbps: p.speed_mbps || 0,
-              price: parseFloat(p.price) || 0,
-              category: p.category || 'Internet',
-              is_popular: Boolean(p.is_popular),
-            }));
+            .map((p: any) => {
+              let speedMbps = Number(p.speed_mbps) || 0;
+              if (speedMbps <= 0 && typeof p.name === 'string') {
+                const match = p.name.match(/(\d+)\s*-?\s*Mbps/i);
+                if (match) speedMbps = parseInt(match[1], 10) || 0;
+              }
+              return {
+                id: p.id,
+                name: p.name,
+                speed: speedMbps > 0 ? `${speedMbps} Mbps` : '',
+                speed_mbps: speedMbps,
+                price: parseFloat(p.price) || 0,
+                category: p.category && p.category !== '-' ? p.category : 'Internet',
+                is_popular: Boolean(p.is_popular),
+              };
+            });
           if (activePkgs.length > 0) {
             setCatalogPackages(activePkgs);
           }
@@ -151,7 +178,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [token]);
 
   // Sync Address string from region hierarchy
   useEffect(() => {
@@ -186,7 +213,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
   const availableDistricts = getDistrictsByCity(city);
   const availableVillages = district ? getVillagesByDistrict(city, district) : [];
 
-  // New Submission Form Data
+  // New Submission Form Data (Mendukung 4 Foto Dokumen Maks 2MB)
   const [formData, setFormData] = useState({
     customer_name: '',
     nik: '',
@@ -198,14 +225,16 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
     package_id: INITIAL_PACKAGES[0].id,
     promo_code: '',
     ktp_photo: '',
+    kk_photo: '',
     house_photo: '',
+    other_photo: '',
     notes: '',
     consent_pdp_accepted: false,
   });
 
   // Camera state for sales document capture
   const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
-  const [cameraTarget, setCameraTarget] = useState<'ktp' | 'house'>('ktp');
+  const [cameraTarget, setCameraTarget] = useState<'ktp' | 'kk' | 'house' | 'other'>('ktp');
 
   // Real-time duplicate detection warning
   const duplicateWarning = checkDuplicateSales(
@@ -348,11 +377,11 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
 
   const handleNextStep = () => {
     if (formStep === 1) {
-      if (!formData.customer_name.trim() || !formData.phone.trim() || !formData.nik.trim()) {
+      if (!formData.customer_name.trim() || !formData.phone.trim() || (!editingSubmission && !formData.nik.trim())) {
         showToast('Mohon lengkapi Nama Pelanggan, NIK 16 digit, dan Nomor Telepon.');
         return;
       }
-      if (formData.nik.length !== 16 || !/^\d+$/.test(formData.nik)) {
+      if (!editingSubmission && (formData.nik.length !== 16 || !/^\d+$/.test(formData.nik))) {
         showToast('NIK wajib 16 digit angka.');
         return;
       }
@@ -399,7 +428,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
     setFormStep((prev) => Math.max(prev - 1, 1));
   };
 
-  const handleOpenDocCamera = (target: 'ktp' | 'house') => {
+  const handleOpenDocCamera = (target: 'ktp' | 'kk' | 'house' | 'other') => {
     setCameraTarget(target);
     setIsCameraOpen(true);
   };
@@ -407,14 +436,76 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
   const handlePhotoCaptured = (res: ProcessedPhotoResult) => {
     if (cameraTarget === 'ktp') {
       setFormData((prev) => ({ ...prev, ktp_photo: res.dataUrl }));
-    } else {
+    } else if (cameraTarget === 'kk') {
+      setFormData((prev) => ({ ...prev, kk_photo: res.dataUrl }));
+    } else if (cameraTarget === 'house') {
       setFormData((prev) => ({ ...prev, house_photo: res.dataUrl }));
+    } else {
+      setFormData((prev) => ({ ...prev, other_photo: res.dataUrl }));
     }
   };
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, target: 'ktp' | 'kk' | 'house' | 'other') => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      showToast('Mengompres foto di sisi klien (maks 2MB)...');
+      const res = await compressImageFile(file, true, {
+        latitude: currentGps.lat,
+        longitude: currentGps.lng,
+        accuracy: currentGps.accuracy,
+        timestampIso: new Date().toISOString(),
+        deviceId: currentUser?.device_uuid,
+      });
+      if (target === 'ktp') {
+        setFormData((prev) => ({ ...prev, ktp_photo: res.base64 }));
+      } else if (target === 'kk') {
+        setFormData((prev) => ({ ...prev, kk_photo: res.base64 }));
+      } else if (target === 'house') {
+        setFormData((prev) => ({ ...prev, house_photo: res.base64 }));
+      } else {
+        setFormData((prev) => ({ ...prev, other_photo: res.base64 }));
+      }
+      showToast('Foto berhasil dimuat & dikompres (maks 2MB).');
+    } catch (err: any) {
+      showToast('Gagal memproses berkas: ' + err.message);
+    }
+  };
+
+  const handleStartEdit = (sub: PsbSubmission) => {
+    setEditingSubmission(sub);
+    setFormData({
+      customer_name: sub.customer_name || '',
+      nik: sub.nik || '',
+      phone: sub.phone || '',
+      email: sub.email || '',
+      address: sub.address || '',
+      latitude: sub.latitude || currentGps.lat,
+      longitude: sub.longitude || currentGps.lng,
+      package_id: sub.package_id || catalogPackages[0]?.id || INITIAL_PACKAGES[0].id,
+      promo_code: sub.promo_code || '',
+      ktp_photo: sub.ktp_photo || '',
+      kk_photo: sub.kk_photo || '',
+      house_photo: sub.house_photo || '',
+      other_photo: sub.other_photo || '',
+      notes: sub.notes || '',
+      consent_pdp_accepted: true,
+    });
+    if (sub.city) setCity(sub.city);
+    if (sub.district) setDistrict(sub.district);
+    if (sub.village) setVillage(sub.village);
+    setStreetAddress(sub.address || '');
+    setFormStep(1);
+    setActiveTab('new_form');
+  };
+
   const handleSubmit = async () => {
-    if (!formData.ktp_photo || !formData.house_photo) {
-      showToast('Wajib melampirkan Foto KTP dan Foto Rumah calon pelanggan (≤400 KB).');
+    if (!editingSubmission && (!formData.ktp_photo || !formData.kk_photo || !formData.house_photo)) {
+      showToast('Wajib melampirkan Foto KTP, Kartu Keluarga (KK), dan Foto Rumah calon pelanggan (≤2MB).');
+      return;
+    }
+    if (editingSubmission && (!formData.ktp_photo || !formData.house_photo)) {
+      showToast('Wajib melampirkan Foto KTP dan Foto Rumah calon pelanggan.');
       return;
     }
     if (!formData.consent_pdp_accepted) {
@@ -445,7 +536,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
     const activeVillage = isCustomVillage ? customVillageName : village;
     const fullAddress = formatFullAddress(streetAddress, activeVillage, district, city);
 
-    await submitPsb({
+    const payloadData = {
       customer_name: formData.customer_name,
       nik: formData.nik,
       nik_masked: maskNik(formData.nik),
@@ -461,13 +552,28 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
       package_id: finalPackageId,
       package_name: finalPackageName,
       package_price: finalPackagePrice,
-      package_speed: packageMode === 'custom' ? customPackage.speed_mbps : (catalogPackages.find((p) => p.id === finalPackageId)?.speed_mbps || 20),
+      package_speed:
+        packageMode === 'custom'
+          ? customPackage.speed_mbps
+          : catalogPackages.find((p) => p.id === finalPackageId)?.speed_mbps || 20,
       installation_fee: 0,
       promo_code: formData.promo_code,
       ktp_photo: formData.ktp_photo,
+      kk_photo: formData.kk_photo,
       house_photo: formData.house_photo,
+      other_photo: formData.other_photo,
       notes: formData.notes,
-    });
+    };
+
+    const result = editingSubmission
+      ? await updatePsb(editingSubmission.id, payloadData)
+      : await submitPsb(payloadData);
+
+    if (!result.success) {
+      return;
+    }
+
+    setEditingSubmission(null);
 
     setFormData({
       customer_name: '',
@@ -480,7 +586,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
       package_id: catalogPackages[0]?.id || INITIAL_PACKAGES[0].id,
       promo_code: '',
       ktp_photo: '',
+      kk_photo: '',
       house_photo: '',
+      other_photo: '',
       notes: '',
       consent_pdp_accepted: false,
     });
@@ -516,10 +624,10 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
       latitude: sub.latitude,
       longitude: sub.longitude,
       package_name: sub.package_name,
-      area: 'Jakarta Selatan',
+      area: 'Kec. Bululawang, Kab. Malang',
       odp_name: assignOdp,
       odp_port: assignPort,
-      status: assignedTeam ? 'assigned' : 'unassigned',
+      status: assignedTeam ? 'in_progress' : 'unassigned',
       bast_status: 'pending_bast',
       assigned_team_id: assignedTeam?.id,
       assigned_team_name: assignedTeam?.name,
@@ -569,9 +677,11 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
       ? salesSubmissions.filter((s) => s.sales_id === currentUser.id)
       : salesSubmissions;
 
-  const filteredSubmissions = mySubmissions.filter((s) =>
-    statusFilter === 'all' ? true : s.status === statusFilter
-  );
+  const filteredSubmissions = mySubmissions.filter((s) => {
+    if (statusFilter === 'all') return true;
+    if (statusFilter === 'need_info') return s.status === 'need_info' || s.status === 'rejected';
+    return s.status === statusFilter;
+  });
 
   return (
     <div className="space-y-4 pb-24">
@@ -644,8 +754,14 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                 { id: 'all', label: `Semua (${mySubmissions.length})` },
                 {
                   id: 'admin_validation',
-                  label: `Validasi Admin (${
+                  label: `Menunggu Validasi Admin (${
                     mySubmissions.filter((s) => s.status === 'admin_validation').length
+                  })`,
+                },
+                {
+                  id: 'need_info',
+                  label: `Perlu Revisi (${
+                    mySubmissions.filter((s) => s.status === 'need_info' || s.status === 'rejected').length
                   })`,
                 },
                 {
@@ -692,7 +808,8 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
           {filteredSubmissions.map((sub) => (
             <div
               key={sub.id}
-              className={`rounded-2xl p-4 border space-y-2.5 text-xs ${cardSurfaceClass}`}
+              onClick={() => setSelectedSubForDetail(sub)}
+              className={`rounded-2xl p-4 border space-y-2.5 text-xs transition-all duration-150 cursor-pointer hover:border-cyan-500/50 hover:shadow-md group ${cardSurfaceClass}`}
             >
               <div
                 className={`flex items-center justify-between pb-2 border-b ${
@@ -700,7 +817,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                 }`}
               >
                 <div className="flex items-center gap-1.5 font-mono">
-                  <span className="font-bold text-xs">{sub.submission_code}</span>
+                  <span className="font-bold text-xs group-hover:text-cyan-400 transition">
+                    {sub.submission_code}
+                  </span>
                   <span className="text-slate-500">·</span>
                   <span className="text-[11px] text-slate-400">
                     {new Date(sub.created_at).toLocaleDateString('id-ID', {
@@ -709,19 +828,26 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                     })}
                   </span>
                 </div>
-                <span
-                  className={`text-[11px] font-mono font-bold ${
-                    sub.status === 'installed'
-                      ? 'text-emerald-400'
-                      : sub.status === 'scheduled'
-                      ? 'text-cyan-400'
-                      : sub.status === 'admin_validation'
-                      ? 'text-amber-400'
-                      : 'text-slate-400'
-                  }`}
-                >
-                  {formatSubmissionStatus(sub.status)}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`text-[11px] font-mono font-bold ${
+                      sub.status === 'installed'
+                        ? 'text-emerald-400'
+                        : sub.status === 'scheduled'
+                        ? 'text-cyan-400'
+                        : sub.status === 'need_info'
+                        ? 'text-amber-400'
+                        : sub.status === 'rejected'
+                        ? 'text-rose-400'
+                        : sub.status === 'admin_validation'
+                        ? 'text-amber-400'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {formatSubmissionStatus(sub.status)}
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition" />
+                </div>
               </div>
 
               <div className="flex items-start justify-between">
@@ -759,6 +885,12 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                 </span>
               </div>
 
+              {(sub.status === 'need_info' || sub.status === 'rejected') && (sub.validation_notes || sub.rejection_reason) && (
+                <div className="p-2.5 rounded-lg text-[11px] bg-amber-500/10 border border-amber-500/30 text-amber-300 font-medium">
+                  <span className="font-bold">Catatan Admin:</span> {sub.validation_notes || sub.rejection_reason}
+                </div>
+              )}
+
               {sub.notes && (
                 <div
                   className={`p-2 rounded-lg text-[11px] italic ${
@@ -769,17 +901,46 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                 </div>
               )}
 
-              {sub.status === 'admin_validation' && isAdminOrSuper && (
-                <div
-                  className={`pt-2 border-t flex items-center justify-between ${
-                    isDark ? 'border-blue-900/60' : 'border-slate-100'
-                  }`}
+              <div
+                className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 ${
+                  isDark ? 'border-blue-900/60' : 'border-slate-100'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedSubForDetail(sub);
+                  }}
+                  className="text-cyan-400 hover:text-cyan-300 font-bold flex items-center gap-1 text-[11px] cursor-pointer"
                 >
-                  <span className="text-[11px] text-amber-400 font-mono font-bold">
-                    Menunggu Persetujuan Admin
-                  </span>
+                  Lihat Detail Pengajuan
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+
+                {(sub.status === 'need_info' || sub.status === 'rejected') && (
                   <button
-                    onClick={() => setApprovingSub(sub)}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleStartEdit(sub);
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-slate-950 font-extrabold text-xs shadow-xs flex items-center gap-1 cursor-pointer"
+                    style={{
+                      background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
+                    }}
+                  >
+                    <Send className="w-3 h-3" />
+                    Perbaiki &amp; Kirim Ulang
+                  </button>
+                )}
+
+                {sub.status === 'admin_validation' && isAdminOrSuper && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setApprovingSub(sub);
+                    }}
                     className="px-3 py-1.5 rounded-lg text-slate-950 font-extrabold text-xs shadow-xs flex items-center gap-1 cursor-pointer"
                     style={{
                       background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
@@ -788,8 +949,8 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                     <Check className="w-3.5 h-3.5" />
                     Setujui & Tugaskan Tim
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -862,6 +1023,30 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
       {/* TAB 2: MULTI-STEP NEW SUBMISSION FORM */}
       {activeTab === 'new_form' && (
         <div className={`rounded-2xl p-4 border space-y-4 ${cardSurfaceClass}`}>
+          {editingSubmission && (
+            <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-amber-400">
+                  Mode Revisi Pengajuan: {editingSubmission.submission_code}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingSubmission(null);
+                    setActiveTab('list');
+                  }}
+                  className="text-[11px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Batal Revisi
+                </button>
+              </div>
+              {(editingSubmission.validation_notes || editingSubmission.rejection_reason) && (
+                <p className="text-amber-200 leading-relaxed">
+                  <strong>Catatan Admin:</strong> {editingSubmission.validation_notes || editingSubmission.rejection_reason}
+                </p>
+              )}
+            </div>
+          )}
           <div
             className={`flex items-center justify-between pb-3 border-b text-xs ${
               isDark ? 'border-blue-900/60' : 'border-slate-100'
@@ -870,16 +1055,16 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
             <span className="font-extrabold">
               Langkah {formStep} dari 4:{' '}
               {formStep === 1
-                ? 'Data Calon Pelanggan (NIK AES-256)'
+                ? 'Data Calon Pelanggan'
                 : formStep === 2
                 ? 'Alamat & Titik Koordinat GPS'
                 : formStep === 3
                 ? 'Paket Internet & Promo'
-                : 'Foto Bukti ≤400KB & Consent UU PDP'}
+                : 'Foto Bukti & Persetujuan'}
             </span>
             <span
-              className="font-mono font-bold text-[11px] tabular-nums"
-              style={{ color: accentConfig.secondaryHex }}
+              className={`font-mono font-bold text-[11px] tabular-nums ${isDark ? '' : 'text-amber-700'}`}
+              style={isDark ? { color: accentConfig.secondaryHex } : undefined}
             >
               {formStep * 25}% Selesai
             </span>
@@ -900,26 +1085,48 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
               </div>
 
               <div>
-                <label className="font-bold block mb-1">
-                  Nomor Induk Kependudukan (NIK - Dienkripsi AES-256 & nik_hash) *
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold block text-xs">
+                    Nomor Induk Kependudukan (NIK) *
+                  </label>
+                  <span
+                    className={`text-[11px] font-mono font-bold ${
+                      formData.nik.length === 16 ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
+                  >
+                    {formData.nik.length}/16
+                  </span>
+                </div>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   maxLength={16}
+                  disabled={Boolean(editingSubmission)}
                   value={formData.nik}
-                  onChange={(e) => setFormData({ ...formData, nik: e.target.value })}
-                  placeholder="16 digit NIK..."
-                  className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${inputClass}`}
+                  onChange={(e) =>
+                    setFormData({ ...formData, nik: e.target.value.replace(/\D/g, '').slice(0, 16) })
+                  }
+                  placeholder="3507xxxxxxxxxxxx (16 digit)"
+                  className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${
+                    editingSubmission ? 'opacity-65 cursor-not-allowed' : ''
+                  } ${inputClass}`}
                 />
-                {formData.nik.length >= 10 && (
-                  <p className="mt-1 text-[11px] font-mono text-cyan-400">
-                    Pratinjau Tampilan Masked: {maskNik(formData.nik)}
+                {editingSubmission ? (
+                  <p className="mt-1 text-[11px] font-mono text-slate-400">
+                    NIK dikunci (tidak dapat diubah saat revisi pengajuan).
                   </p>
+                ) : (
+                  formData.nik.length >= 10 && (
+                    <p className="mt-1 text-[11px] font-mono text-cyan-400">
+                      Pratinjau Tampilan Masked: {maskNik(formData.nik)}
+                    </p>
+                  )
                 )}
               </div>
 
               <div>
-                <label className="font-bold block mb-1">Nomor WhatsApp Aktif (phone_normalized) *</label>
+                <label className="font-bold block mb-1">Nomor WhatsApp Aktif *</label>
                 <input
                   type="tel"
                   value={formData.phone}
@@ -927,7 +1134,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                   placeholder="0812xxxxxxxx"
                   className={`w-full px-3 py-2 rounded-xl border text-xs font-mono ${inputClass}`}
                 />
-                {duplicateWarning.isDuplicatePhone && (
+                {!editingSubmission && duplicateWarning.isDuplicatePhone && (
                   <p className="mt-1 text-rose-400 font-medium flex items-center gap-1 text-[11px]">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     Peringatan: Nomor telepon ini sudah pernah diajukan!
@@ -1064,11 +1271,11 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                 </div>
               )}
 
-              {/* 5. Titik Koordinat Presisi dengan Leaflet JS */}
-              <div className="space-y-1.5 pt-1">
+              {/* 5. Titik Koordinat Presisi dengan Leaflet JS & Sharelock WA */}
+              <div className="space-y-2 pt-1">
                 <div className="flex items-center justify-between">
                   <label className="font-bold block">
-                    Titik Presisi Lokasi Rumah (Leaflet JS):
+                    Titik Presisi Lokasi Rumah & Maps Pelanggan (Wajib):
                   </label>
                   <span
                     className="text-[11px] font-mono tabular-nums font-bold"
@@ -1076,6 +1283,30 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                   >
                     {formData.latitude.toFixed(6)}, {formData.longitude.toFixed(6)}
                   </span>
+                </div>
+
+                <div>
+                  <input
+                    type="text"
+                    placeholder="Tempel link Google Maps / Sharelock WA pelanggan atau koordinat (-8.1132, 112.6415)..."
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const match =
+                        val.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/i) ||
+                        val.match(/(?:[?&](?:q|ll|query|center|destination)=)(?:loc:)?\s*(-?\d+(?:\.\d+)?)\s*[,+]\s*(-?\d+(?:\.\d+)?)/i) ||
+                        val.match(/@(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/) ||
+                        val.match(/(-?\d{1,2}\.\d{3,})\s*[,;\s]\s*(-?\d{2,3}\.\d{3,})/);
+                      if (match) {
+                        const lat = parseFloat(match[1]);
+                        const lng = parseFloat(match[2]);
+                        if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
+                          setFormData((prev) => ({ ...prev, latitude: lat, longitude: lng }));
+                          showToast(`Titik koordinat berhasil diekstrak dari Maps (${lat.toFixed(6)}, ${lng.toFixed(6)})`);
+                        }
+                      }
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl border text-xs ${inputClass}`}
+                  />
                 </div>
 
                 <PsbLocationPickerMap
@@ -1158,21 +1389,29 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                             isSelected ? 'border-2' : ''
                           }`}
                         >
-                          <div className="flex justify-between items-start">
+                          <div className="flex justify-between items-start gap-1.5">
                             <span className="font-bold text-xs truncate">{pkg.name}</span>
-                            <span
-                              className="font-mono text-[11px] font-bold shrink-0 ml-1"
-                              style={{ color: accentConfig.secondaryHex }}
-                            >
-                              {pkg.speed}
-                            </span>
+                            {pkg.speed && (
+                              <span
+                                className={`font-mono text-[11px] font-bold shrink-0 ml-1 ${isDark ? '' : 'text-amber-700'}`}
+                                style={isDark ? { color: accentConfig.secondaryHex } : undefined}
+                              >
+                                {pkg.speed}
+                              </span>
+                            )}
                           </div>
                           <div className="flex justify-between items-center mt-2">
-                            <p className="text-slate-400 text-[11px] font-mono tabular-nums">
+                            <p className={`text-[11px] font-mono tabular-nums ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                               Rp {Number(pkg.price).toLocaleString('id-ID')}/bln
                             </p>
                             {pkg.category && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-950/70 border border-blue-900/50 text-slate-300">
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                                  isDark
+                                    ? 'bg-blue-950/70 border-blue-900/50 text-slate-300'
+                                    : 'bg-slate-100 border-slate-300 text-slate-700 font-medium'
+                                }`}
+                              >
                                 {pkg.category}
                               </span>
                             )}
@@ -1274,69 +1513,235 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
             </div>
           )}
 
-          {/* STEP 4: DOCUMENTS & UU PDP CONSENT (PRD v1.2 Section 8 & NFR-04) */}
+          {/* STEP 4: DOCUMENTS & UU PDP CONSENT (4 FOTO DOKUMEN KOMPRESI SISI KLIEN MAKS 2MB) */}
           {formStep === 4 && (
-            <div className="space-y-3 text-xs">
-              <div className={`p-3 rounded-xl border ${inputClass}`}>
+            <div className="space-y-3.5 text-xs">
+              {/* 1. Foto KTP */}
+              <div className={`p-3.5 rounded-2xl border ${inputClass}`}>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold">1. Foto KTP Pelanggan (Kompresi Klien ≤400 KB):</span>
+                  <span className="font-bold flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-sky-400" />
+                    1. Foto KTP Pelanggan (Wajib, Maks 2MB):
+                  </span>
                   {formData.ktp_photo ? (
                     <span className="text-emerald-400 font-bold flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Terlampir (≤400 KB)
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Terlampir
                     </span>
                   ) : (
                     <span className="text-amber-400 font-semibold">Wajib</span>
                   )}
                 </div>
                 {formData.ktp_photo && (
-                  <img
-                    src={formData.ktp_photo}
-                    alt="KTP"
-                    className="w-full h-32 object-cover rounded-lg border border-blue-900/50 mb-2"
-                  />
+                  <div className="relative mb-2.5">
+                    <img
+                      src={formData.ktp_photo}
+                      alt="KTP"
+                      className="w-full h-36 object-contain bg-slate-950 rounded-xl border border-blue-900/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev) => ({ ...prev, ktp_photo: '' }))}
+                      className="absolute top-2 right-2 p-1 bg-rose-600/80 hover:bg-rose-600 text-white rounded-lg transition"
+                      title="Hapus foto"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleOpenDocCamera('ktp')}
-                  className="w-full py-2 rounded-lg text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{
-                    background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
-                  }}
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  {formData.ktp_photo ? 'Ambil Ulang Foto KTP' : 'Ambil Foto KTP dengan Kamera'}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDocCamera('ktp')}
+                    className="py-2 px-2 rounded-xl text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    style={{
+                      background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
+                    }}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{formData.ktp_photo ? 'Foto Ulang' : 'Buka Kamera'}</span>
+                  </button>
+                  <label className="py-2 px-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer text-slate-200 transition">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Pilih Berkas</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'ktp')}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
-              <div className={`p-3 rounded-xl border ${inputClass}`}>
+              {/* 2. Foto Kartu Keluarga (KK) */}
+              <div className={`p-3.5 rounded-2xl border ${inputClass}`}>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold">2. Foto Tampak Depan Rumah (Ber-GPS ≤400 KB):</span>
+                  <span className="font-bold flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                    2. Foto Kartu Keluarga / KK (Wajib, Maks 2MB):
+                  </span>
+                  {formData.kk_photo ? (
+                    <span className="text-emerald-400 font-bold flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Terlampir
+                    </span>
+                  ) : (
+                    <span className="text-amber-400 font-semibold">Wajib</span>
+                  )}
+                </div>
+                {formData.kk_photo && (
+                  <div className="relative mb-2.5">
+                    <img
+                      src={formData.kk_photo}
+                      alt="KK"
+                      className="w-full h-36 object-contain bg-slate-950 rounded-xl border border-blue-900/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev) => ({ ...prev, kk_photo: '' }))}
+                      className="absolute top-2 right-2 p-1 bg-rose-600/80 hover:bg-rose-600 text-white rounded-lg transition"
+                      title="Hapus foto"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDocCamera('kk')}
+                    className="py-2 px-2 rounded-xl text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    style={{
+                      background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
+                    }}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{formData.kk_photo ? 'Foto Ulang' : 'Buka Kamera'}</span>
+                  </button>
+                  <label className="py-2 px-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer text-slate-200 transition">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Pilih Berkas</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'kk')}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* 3. Foto Rumah Pelanggan */}
+              <div className={`p-3.5 rounded-2xl border ${inputClass}`}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                    3. Foto Tampak Depan Rumah (Wajib, Ber-GPS Maks 2MB):
+                  </span>
                   {formData.house_photo ? (
                     <span className="text-emerald-400 font-bold flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Terlampir (≤400 KB)
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Terlampir
                     </span>
                   ) : (
                     <span className="text-amber-400 font-semibold">Wajib</span>
                   )}
                 </div>
                 {formData.house_photo && (
-                  <img
-                    src={formData.house_photo}
-                    alt="Rumah"
-                    className="w-full h-32 object-cover rounded-lg border border-blue-900/50 mb-2"
-                  />
+                  <div className="relative mb-2.5">
+                    <img
+                      src={formData.house_photo}
+                      alt="Rumah"
+                      className="w-full h-36 object-contain bg-slate-950 rounded-xl border border-blue-900/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev) => ({ ...prev, house_photo: '' }))}
+                      className="absolute top-2 right-2 p-1 bg-rose-600/80 hover:bg-rose-600 text-white rounded-lg transition"
+                      title="Hapus foto"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleOpenDocCamera('house')}
-                  className="w-full py-2 rounded-lg text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{
-                    background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
-                  }}
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  {formData.house_photo ? 'Ambil Ulang Foto Rumah' : 'Ambil Foto Rumah dengan Kamera'}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDocCamera('house')}
+                    className="py-2 px-2 rounded-xl text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    style={{
+                      background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
+                    }}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{formData.house_photo ? 'Foto Ulang' : 'Buka Kamera'}</span>
+                  </button>
+                  <label className="py-2 px-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer text-slate-200 transition">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Pilih Berkas</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'house')}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* 4. Dokumen Lainnya (Opsional) */}
+              <div className={`p-3.5 rounded-2xl border ${inputClass}`}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-purple-400" />
+                    4. Dokumen Lainnya (Opsional, Maks 2MB):
+                  </span>
+                  {formData.other_photo ? (
+                    <span className="text-emerald-400 font-bold flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Terlampir
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 font-normal">Opsional</span>
+                  )}
+                </div>
+                {formData.other_photo && (
+                  <div className="relative mb-2.5">
+                    <img
+                      src={formData.other_photo}
+                      alt="Dokumen Lainnya"
+                      className="w-full h-36 object-contain bg-slate-950 rounded-xl border border-blue-900/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setFormData((prev) => ({ ...prev, other_photo: '' }))}
+                      className="absolute top-2 right-2 p-1 bg-rose-600/80 hover:bg-rose-600 text-white rounded-lg transition"
+                      title="Hapus foto"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDocCamera('other')}
+                    className="py-2 px-2 rounded-xl text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    style={{
+                      background: `linear-gradient(135deg, ${accentConfig.primaryHex}, ${accentConfig.secondaryHex})`,
+                    }}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{formData.other_photo ? 'Foto Ulang' : 'Buka Kamera'}</span>
+                  </button>
+                  <label className="py-2 px-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer text-slate-200 transition">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Pilih Berkas</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileUpload(e, 'other')}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
               {/* Persetujuan Pelanggan (UU PDP Consent) sesuai PRD v1.2 Bagian 8 */}
@@ -1353,7 +1758,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                   className="w-4 h-4 mt-0.5 rounded accent-cyan-400 cursor-pointer shrink-0"
                 />
                 <span className="text-[11px] leading-relaxed">
-                  <strong>Persetujuan Pelanggan (UU PDP — PRD v1.2 Bagian 8):</strong> Calon pelanggan menyatakan setuju atas pengumpulan dan pemrosesan data NIK (dienkripsi AES-256), titik koordinat GPS lokasi pemasangan, dan foto rumah untuk keperluan layanan FTTH Fibermedia.
+                  <strong>Persetujuan Pelanggan:</strong> Calon pelanggan menyatakan setuju atas pengumpulan dan pemrosesan data NIK, titik koordinat GPS lokasi pemasangan, dan 4 berkas dokumen untuk keperluan layanan FTTH Fibermedia.
                 </span>
               </label>
             </div>
@@ -1403,19 +1808,50 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({ initialMode = 'list' }
                 className="flex items-center gap-1.5 px-6 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold hover:bg-emerald-400 shadow-md transition cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                Kirim Pengajuan PSB
+                {editingSubmission ? 'Simpan & Kirim Ulang' : 'Kirim Pengajuan PSB'}
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* Document Camera Capture Modal */}
+      {/* Detail Pengajuan PSB Modal */}
+      {selectedSubForDetail && (
+        <PsbDetailModal
+          submission={selectedSubForDetail}
+          isOpen={!!selectedSubForDetail}
+          onClose={() => setSelectedSubForDetail(null)}
+          onEdit={handleStartEdit}
+          onApprove={(sub) => {
+            setSelectedSubForDetail(null);
+            setApprovingSub(sub);
+          }}
+          isAdmin={isAdminOrSuper}
+        />
+      )}
+
+      {/* Document Camera Capture Modal (Maks 2MB, Anti-Thumbnail) */}
       <CameraCaptureModal
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
-        title={`DOKUMEN SALES: ${cameraTarget === 'ktp' ? 'KTP (≤400KB)' : 'FOTO RUMAH (≤400KB)'}`}
-        photoKind={cameraTarget === 'ktp' ? 'DOKUMEN KTP' : 'FOTO RUMAH PELANGGAN'}
+        title={`DOKUMEN SALES: ${
+          cameraTarget === 'ktp'
+            ? 'KTP PELANGGAN'
+            : cameraTarget === 'kk'
+            ? 'KARTU KELUARGA'
+            : cameraTarget === 'house'
+            ? 'FOTO RUMAH'
+            : 'DOKUMEN LAINNYA'
+        } (Maks 2MB)`}
+        photoKind={
+          cameraTarget === 'ktp'
+            ? 'DOKUMEN KTP'
+            : cameraTarget === 'kk'
+            ? 'KARTU KELUARGA (KK)'
+            : cameraTarget === 'house'
+            ? 'FOTO RUMAH PELANGGAN'
+            : 'DOKUMEN LAINNYA'
+        }
         facingModeDefault="environment"
         onPhotoCaptured={handlePhotoCaptured}
       />

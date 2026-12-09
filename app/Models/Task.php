@@ -47,6 +47,7 @@ class Task extends Model
         'signature_uploaded_at',
         'signature_uploaded_by',
         'phase_1_submitted_at',
+        'phase_2_completed_at',
         'return_count',
         'assigned_team_id',
         'accepted_at',
@@ -62,6 +63,7 @@ class Task extends Model
         'reviewed_by',
         'reviewed_at',
         'review_note',
+        'admin_evidence_approvals',
         'has_port_conflict',
         'selected_odp_id',
         'selected_odp_port',
@@ -69,6 +71,9 @@ class Task extends Model
         'pause_reason_id',
         'paused_at',
         'total_paused_minutes',
+        'qa_submitted_at',
+        'qa_deadline_at',
+        'qa_bypassed_timeout',
     ];
 
     protected $casts = [
@@ -80,13 +85,18 @@ class Task extends Model
         'started_at' => 'datetime',
         'paused_at' => 'datetime',
         'phase_1_submitted_at' => 'datetime',
+        'phase_2_completed_at' => 'datetime',
         'completed_at' => 'datetime',
         'location_captured_at' => 'datetime',
         'signature_uploaded_at' => 'datetime',
         'accepted_at' => 'datetime',
         'response_deadline_at' => 'datetime',
         'reviewed_at' => 'datetime',
+        'qa_submitted_at' => 'datetime',
+        'qa_deadline_at' => 'datetime',
+        'qa_bypassed_timeout' => 'boolean',
         'review_flags' => 'array',
+        'admin_evidence_approvals' => 'array',
         'has_port_conflict' => 'boolean',
         'status' => TaskStatus::class,
     ];
@@ -202,6 +212,18 @@ class Task extends Model
             TaskStatus::IN_PROGRESS => in_array($newStatus, [TaskStatus::COMPLETED, TaskStatus::FAILED]),
             default => false,
         };
+    }
+
+    /**
+     * Cek apakah batas waktu 10 menit pengecekan QA/PIC sudah kedaluwarsa.
+     */
+    public function isQaExpired(): bool
+    {
+        if ($this->qa_bypassed_timeout) {
+            return true;
+        }
+
+        return $this->qa_deadline_at && now()->greaterThan($this->qa_deadline_at) && $this->review_status !== 'approved';
     }
 
     /**

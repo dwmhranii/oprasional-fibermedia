@@ -23,14 +23,18 @@ class AttendanceRecapExport implements FromArray, WithHeadings, WithTitle
         return array_map(function ($row) {
             return [
                 'name' => $row['name'],
-                'email' => $row['email'],
-                'team' => $row['team_name'],
-                'hadir' => $row['hadir'],
-                'izin' => $row['izin'],
-                'sakit' => $row['sakit'],
-                'alpa' => $row['alpa'],
-                'work_days' => $row['work_days'],
-                'attendance_rate' => $row['attendance_rate'].'%',
+                'role' => $row['role'] ?? 'Staf',
+                'team' => $row['team_name'] ?? 'Tanpa Tim',
+                'effective_work_days' => $row['effective_work_days'] ?? ($row['work_days'] ?? 0),
+                'on_time_count' => $row['on_time_count'] ?? ($row['hadir'] ?? 0),
+                'late_days_count' => $row['late_days_count'] ?? 0,
+                'late_minutes_total' => $row['late_minutes_total'] ?? 0,
+                'manual_count' => $row['manual_count'] ?? 0,
+                'sakit' => $row['sakit'] ?? 0,
+                'izin' => $row['izin'] ?? 0,
+                'cuti' => $row['cuti'] ?? 0,
+                'alpa' => $row['alpa'] ?? 0,
+                'attendance_rate' => ($row['attendance_rate'] ?? 0).'%',
             ];
         }, $this->data);
     }
@@ -39,13 +43,17 @@ class AttendanceRecapExport implements FromArray, WithHeadings, WithTitle
     {
         return [
             'Nama Karyawan',
-            'Email',
+            'Role / Jabatan',
             'Tim',
-            'Hadir',
-            'Izin',
-            'Sakit',
-            'Alpa',
-            'Hari Kerja',
+            'Hari Kerja Efektif',
+            'Hadir Tepat Waktu (≤08.00)',
+            'Terlambat (Hari)',
+            'Terlambat (Total Menit)',
+            'Absen Manual',
+            'Sakit (S)',
+            'Izin (I)',
+            'Cuti (C)',
+            'Alpa (A)',
             'Persentase Kehadiran',
         ];
     }

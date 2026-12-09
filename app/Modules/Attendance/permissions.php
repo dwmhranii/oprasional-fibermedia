@@ -9,7 +9,7 @@ return [
         'description' => 'Melakukan presensi hadir dan pulang menggunakan verifikasi GPS dan foto selfie.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'Teknisi', 'Sales', 'Collector', 'NOC', 'NOC/Dispatcher'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'Teknisi', 'Sales', 'Collector', 'NOC', 'NOC/Dispatcher', 'QA', 'QA/PIC'],
         'prerequisites' => ['pwa.access'],
     ],
     [
@@ -20,7 +20,7 @@ return [
         'description' => 'Melihat data presensi harian seluruh staf, rekap bulanan, dan titik kantor.',
         'is_locked' => false,
         'is_sensitive' => false,
-        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS'],
+        'default_roles' => ['Superadmin', 'Admin', 'Admin/CS', 'QA', 'QA/PIC'],
         'prerequisites' => [],
     ],
     [

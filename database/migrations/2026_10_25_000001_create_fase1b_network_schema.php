@@ -16,8 +16,11 @@ return new class extends Migration
         $hasPostGis = false;
         try {
             if (DB::getDriverName() === 'pgsql') {
-                DB::statement('CREATE EXTENSION IF NOT EXISTS postgis');
-                $hasPostGis = true;
+                $isAvailable = DB::selectOne("SELECT 1 FROM pg_available_extensions WHERE name = 'postgis'");
+                if ($isAvailable) {
+                    DB::statement('CREATE EXTENSION IF NOT EXISTS postgis');
+                    $hasPostGis = true;
+                }
             }
         } catch (\Throwable) {
             $hasPostGis = false;

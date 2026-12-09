@@ -24,7 +24,7 @@ enum TaskStatus: string
             self::ASSIGNED => 'Menunggu Diterima',
             self::ON_THE_WAY => 'Dalam Perjalanan',
             self::IN_PROGRESS => 'Dikerjakan',
-            self::PHASE_1_SUBMITTED => 'Perlu Ditinjau',
+            self::PHASE_1_SUBMITTED => 'Menunggu Validasi QA/PIC',
             self::COMPLETED => 'Selesai',
             self::FAILED => 'Gagal',
         };

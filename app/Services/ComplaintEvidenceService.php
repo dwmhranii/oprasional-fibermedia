@@ -67,38 +67,46 @@ class ComplaintEvidenceService
             // Cek apakah seluruh anggota tim sudah melakukan absensi (Fase 2)
             $allAttended = $complaint->allTeamMembersAttended();
 
+            $lifecycleService = app(TicketLifecycleService::class);
+            $qaEnabled = $lifecycleService->isQaCheckingEnabled();
+            $timeoutMinutes = $lifecycleService->getQaTimeoutMinutes();
+
             if ($allAttended) {
-                // Jika absensi sudah lengkap, langsung status RESOLVED
-                $complaint->update([
-                    'status' => ComplaintStatus::RESOLVED,
-                    'resolution_category' => $data['resolution_category'],
-                    'phase_1_completed_at' => now(),
-                    'resolved_at' => now(),
-                ]);
-
-                $assignment->update([
-                    'status' => 'resolved',
-                    'resolved_at' => now(),
-                ]);
-
-                ComplaintLog::create([
-                    'complaint_id' => $complaint->id,
-                    'from_status' => $fromStatus,
-                    'to_status' => ComplaintStatus::RESOLVED->value,
-                    'action' => 'resolved',
-                    'actor_id' => $technician->id,
-                    'actor_role' => 'Teknisi',
-                    'notes' => $data['description'].' (Fase 1 teknis & Fase 2 absensi lengkap)',
-                ]);
-
-                event(new ComplaintResolved($complaint, $evidence));
-                event(new ComplaintStatusUpdated($complaint, $fromStatus, ComplaintStatus::RESOLVED->value, $data['description']));
-            } else {
-                // Jika ada anggota tim yang belum absen, status menjadi PHASE_1_COMPLETED
                 $complaint->update([
                     'status' => ComplaintStatus::PHASE_1_COMPLETED,
                     'resolution_category' => $data['resolution_category'],
                     'phase_1_completed_at' => now(),
+                    'phase_2_completed_at' => now(),
+                    'qa_submitted_at' => now(),
+                    'qa_deadline_at' => $qaEnabled ? now()->addMinutes($timeoutMinutes) : null,
+                    'qa_bypassed_timeout' => false,
+                    'review_status' => $qaEnabled ? 'pending_qa' : 'approved',
+                ]);
+
+                app(ComplaintSlaService::class)->pauseForValidation($complaint);
+
+                ComplaintLog::create([
+                    'complaint_id' => $complaint->id,
+                    'from_status' => $fromStatus,
+                    'to_status' => ComplaintStatus::PHASE_1_COMPLETED->value,
+                    'action' => 'phase_1_submitted',
+                    'actor_id' => $technician->id,
+                    'actor_role' => 'Teknisi',
+                    'notes' => $data['description'].' (Tahap 1 & Tahap 2 lengkap — Menunggu validasi)',
+                ]);
+
+                event(new ComplaintResolved($complaint, $evidence));
+                event(new ComplaintStatusUpdated($complaint, $fromStatus, ComplaintStatus::PHASE_1_COMPLETED->value, $data['description']));
+            } else {
+                // Jika ada anggota tim yang belum absen, status menjadi PHASE_1_COMPLETED (menunggu absen Tahap 2)
+                $complaint->update([
+                    'status' => ComplaintStatus::PHASE_1_COMPLETED,
+                    'resolution_category' => $data['resolution_category'],
+                    'phase_1_completed_at' => now(),
+                    'qa_submitted_at' => null,
+                    'qa_deadline_at' => null,
+                    'qa_bypassed_timeout' => false,
+                    'review_status' => 'none',
                 ]);
 
                 ComplaintLog::create([
@@ -108,7 +116,7 @@ class ComplaintEvidenceService
                     'action' => 'phase_1_submitted',
                     'actor_id' => $technician->id,
                     'actor_role' => 'Teknisi',
-                    'notes' => 'Fase 1 (penyelesaian teknis) selesai. Menunggu seluruh anggota tim melakukan absensi mandiri.',
+                    'notes' => 'Tahap 1 (penyelesaian teknis) selesai. Menunggu seluruh anggota tim melakukan absensi mandiri.',
                 ]);
 
                 event(new ComplaintStatusUpdated($complaint, $fromStatus, ComplaintStatus::PHASE_1_COMPLETED->value, $data['description']));

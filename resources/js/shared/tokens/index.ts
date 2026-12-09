@@ -107,8 +107,8 @@ export function getStatusSemanticVariant(status: string | null | undefined): Sem
     return 'success';
   }
 
-  // Warning / Menunggu / Perlu Ditinjau / Izin / Akurasi Rendah / Rework / Pending
-  if (['pending', 'unassigned', 'assigned', 'phase_1_completed', 'phase_1_submitted', 'pending_validation', 'need_info', 'rework', 'izin', 'low_accuracy', 'ready', 'processing'].includes(s)) {
+  // Warning / Menunggu / Perlu Ditinjau / Izin / Akurasi Rendah / Rework / Pending / Kedaluwarsa ke Admin
+  if (['pending', 'unassigned', 'assigned', 'phase_1_completed', 'phase_1_submitted', 'pending_validation', 'need_info', 'rework', 'izin', 'low_accuracy', 'ready', 'processing', 'pending_qa', 'expired_to_admin'].includes(s)) {
     return 'warning';
   }
 

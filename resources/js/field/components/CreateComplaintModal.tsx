@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { INITIAL_ODPS } from '../data/mockData';
+import { parseGoogleMapsCoordinates, isValidLatLng } from '../../shared/utils/googleMapsParser';
+import { MESSAGES } from '../../shared/i18n/id';
 import {
   X,
   Plus,
@@ -22,15 +24,63 @@ export const CreateComplaintModal: React.FC<CreateComplaintModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { currentGps, workOrders, isTeamReady, teams, currentUser, showToast } = useApp();
+  const { token, currentGps, workOrders, isTeamReady, teams, currentUser, showToast } = useApp();
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [category, setCategory] = useState<'LOS Merah' | 'Koneksi Lambat' | 'Kabel Putus' | 'ONT Rusak' | 'Lainnya'>('LOS Merah');
+  const [mapsSharelockInput, setMapsSharelockInput] = useState('');
+  const [customerLat, setCustomerLat] = useState<string>(currentGps.lat ? String(currentGps.lat) : '');
+  const [customerLng, setCustomerLng] = useState<string>(currentGps.lng ? String(currentGps.lng) : '');
+  const [category, setCategory] = useState<string>('Internet Mati Total (LOS Merah / Kabel Putus)');
   const [priority, setPriority] = useState<'kritis' | 'tinggi' | 'normal'>('tinggi');
   const [rawWhatsAppMessage, setRawWhatsAppMessage] = useState('');
   const [selectedOdp, setSelectedOdp] = useState(INITIAL_ODPS[0].name);
+
+  // Dynamic types & SLA
+  const [complaintTypes, setComplaintTypes] = useState<Array<{ id: number; name: string; default_priority: string }>>([]);
+  const [slaDurations, setSlaDurations] = useState<Record<string, number>>({
+    critical: 3,
+    high: 6,
+    medium: 24,
+    low: 48,
+  });
+
+  useEffect(() => {
+    if (!token) return;
+    const headers: HeadersInit = {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'X-Client-Type': 'pwa',
+    };
+
+    fetch('/api/complaint-types?active_only=1', { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const list = Array.isArray(data) ? data : (data?.data || []);
+        if (list.length > 0) {
+          setComplaintTypes(list);
+          setCategory(list[0].name);
+        }
+      })
+      .catch(() => {});
+
+    fetch('/api/sla-settings', { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const list = Array.isArray(data) ? data : (data?.data || []);
+        if (list.length > 0) {
+          const map: Record<string, number> = {};
+          list.forEach((s: any) => {
+            map[s.priority] = s.resolution_hours;
+          });
+          setSlaDurations((prev) => ({ ...prev, ...map }));
+        }
+      })
+      .catch(() => {});
+  }, [token]);
 
   if (!isOpen) return null;
 
@@ -38,6 +88,13 @@ export const CreateComplaintModal: React.FC<CreateComplaintModalProps> = ({
     e.preventDefault();
     if (!customerName || !customerPhone || !customerAddress) {
       alert('Nama pelanggan, nomor WhatsApp, dan alamat wajib diisi.');
+      return;
+    }
+
+    const parsedLat = parseFloat(customerLat);
+    const parsedLng = parseFloat(customerLng);
+    if (!isValidLatLng(parsedLat, parsedLng)) {
+      alert(MESSAGES.ticketMapsRequired);
       return;
     }
 
@@ -62,17 +119,18 @@ export const CreateComplaintModal: React.FC<CreateComplaintModalProps> = ({
       customer_code: `FM-CUST-${Math.floor(1000 + Math.random() * 9000)}`,
       phone: customerPhone,
       address: customerAddress,
-      latitude: currentGps.lat,
-      longitude: currentGps.lng,
-      package_name: 'Fiber Pro 100 Mbps',
-      area: 'Jakarta Selatan',
+      latitude: parsedLat,
+      longitude: parsedLng,
+      package_name: 'Fiber Home 20 Mbps',
+      area: 'Kec. Bululawang, Kab. Malang',
       odp_name: selectedOdp,
       odp_port: Math.floor(1 + Math.random() * 8),
-      status: (assignedTeam ? 'assigned' : 'unassigned') as any,
+      status: (assignedTeam ? 'in_progress' : 'unassigned') as any,
       assigned_team_id: assignedTeam?.id,
       assigned_team_name: assignedTeam?.name,
       assigned_at: assignedTeam ? new Date().toISOString() : undefined,
-      response_deadline_at: assignedTeam ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : undefined,
+      accepted_at: assignedTeam ? new Date().toISOString() : undefined,
+      response_deadline_at: undefined,
       reassign_count: 0,
       phase2_requirements: [],
       history_logs: [
@@ -181,32 +239,114 @@ export const CreateComplaintModal: React.FC<CreateComplaintModalProps> = ({
             />
           </div>
 
+          <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="font-bold text-blue-950 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-blue-700" />
+                Titik Lokasi / Maps Pelanggan (Wajib) *
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentGps.lat && currentGps.lng) {
+                    setCustomerLat(String(currentGps.lat));
+                    setCustomerLng(String(currentGps.lng));
+                    showToast('Koordinat GPS saat ini berhasil digunakan.');
+                  }
+                }}
+                className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
+              >
+                Gunakan GPS Saat Ini
+              </button>
+            </div>
+            <input
+              type="text"
+              value={mapsSharelockInput}
+              onChange={(e) => {
+                const val = e.target.value;
+                setMapsSharelockInput(val);
+                const parsed = parseGoogleMapsCoordinates(val);
+                if (parsed) {
+                  setCustomerLat(String(parsed.lat));
+                  setCustomerLng(String(parsed.lng));
+                  showToast(`Koordinat Maps berhasil diekstrak (${parsed.lat.toFixed(6)}, ${parsed.lng.toFixed(6)})`);
+                }
+              }}
+              placeholder={MESSAGES.mapsSharelockPlaceholder}
+              className="w-full px-3 py-2 rounded-lg border border-blue-200 bg-white text-xs text-slate-800"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">Latitude *</label>
+                <input
+                  type="number"
+                  step="any"
+                  required
+                  value={customerLat}
+                  onChange={(e) => setCustomerLat(e.target.value)}
+                  placeholder="-8.113200"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">Longitude *</label>
+                <input
+                  type="number"
+                  step="any"
+                  required
+                  value={customerLng}
+                  onChange={(e) => setCustomerLng(e.target.value)}
+                  placeholder="112.641500"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-xs font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="font-bold text-slate-700 block mb-1">Kategori Gangguan</label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value as any)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCategory(val);
+                  const found = complaintTypes.find((t) => t.name === val);
+                  if (found?.default_priority) {
+                    const p = found.default_priority;
+                    setPriority(p === 'critical' ? 'kritis' : p === 'high' ? 'tinggi' : 'normal');
+                  }
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs"
               >
-                <option value="LOS Merah">LOS Merah (Kabel/Redaman)</option>
-                <option value="Koneksi Lambat">Koneksi Lambat / RTO</option>
-                <option value="Kabel Putus">Kabel Dropcore Putus</option>
-                <option value="ONT Rusak">ONT Mati Total / Adaptor</option>
-                <option value="Lainnya">Lain-lain</option>
+                {complaintTypes.length > 0 ? (
+                  complaintTypes.map((t) => (
+                    <option key={t.id} value={t.name}>
+                      {t.name}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="LOS Merah">LOS Merah (Kabel/Redaman)</option>
+                    <option value="Koneksi Lambat">Koneksi Lambat / RTO</option>
+                    <option value="Kabel Putus">Kabel Dropcore Putus</option>
+                    <option value="ONT Rusak">ONT Mati Total / Adaptor</option>
+                    <option value="Lainnya">Lain-lain</option>
+                  </>
+                )}
               </select>
             </div>
 
             <div>
-              <label className="font-bold text-slate-700 block mb-1">Prioritas Tiket</label>
+              <label className="font-bold text-slate-700 block mb-1">Prioritas & SLA</label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as any)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs font-semibold"
               >
-                <option value="kritis">Kritis (SLA 2 Jam)</option>
-                <option value="tinggi">Tinggi (SLA 4 Jam)</option>
-                <option value="normal">Normal (SLA 8 Jam)</option>
+                <option value="kritis">Kritis (SLA {slaDurations.critical || 3} Jam)</option>
+                <option value="tinggi">Tinggi (SLA {slaDurations.high || 6} Jam)</option>
+                <option value="normal">Sedang (SLA {slaDurations.medium || 24} Jam)</option>
               </select>
             </div>
           </div>

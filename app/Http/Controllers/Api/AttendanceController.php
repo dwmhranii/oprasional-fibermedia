@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Complaint;
 use App\Models\Customer;
 use App\Models\DailyAttendance;
+use App\Models\DispatchSetting;
+use App\Models\Holiday;
 use App\Models\OfficeLocation;
 use App\Models\RoundRobinPointer;
 use App\Models\Team;
@@ -86,6 +88,9 @@ class AttendanceController extends Controller
         $user = $request->user();
         $today = Carbon::today()->toDateString();
 
+        // Auto-reset absensi hari lampau yang belum checkout saat pergantian hari
+        $this->attendanceService->autoResetUnclosedAttendances($user->id, $today);
+
         $attendance = DailyAttendance::with(['checkInMedia', 'checkOutMedia', 'office'])
             ->where('user_id', $user->id)
             ->whereDate('work_date', $today)
@@ -99,6 +104,14 @@ class AttendanceController extends Controller
         if ($team) {
             $isTeamReady = $this->teamReadinessService->isTeamReady($team, $today);
         }
+
+        $effectiveSettings = DispatchSetting::getEffective();
+        $shiftSettings = [
+            'shift_enabled' => (bool) ($effectiveSettings['shift_enabled'] ?? false),
+            'shift_start_time' => (string) ($effectiveSettings['shift_start_time'] ?? '08:00'),
+            'shift_end_time' => (string) ($effectiveSettings['shift_end_time'] ?? '17:00'),
+            'shift_late_tolerance_minutes' => (int) ($effectiveSettings['shift_late_tolerance_minutes'] ?? 0),
+        ];
 
         return response()->json([
             'success' => true,
@@ -135,49 +148,108 @@ class AttendanceController extends Controller
                     'longitude' => (float) $o->longitude,
                     'radius_meters' => (int) $o->radius_meters,
                 ]),
+                'shift_settings' => $shiftSettings,
+                'gps_accuracy_tolerance_meters' => (int) ($effectiveSettings['gps_accuracy_tolerance_meters'] ?? 100),
             ],
         ]);
     }
 
     /**
-     * Riwayat absensi pribadi pengguna (PWA / Mobile).
+     * Riwayat absensi pribadi pengguna (PWA / Mobile / Web Admin).
      */
     public function history(Request $request): JsonResponse
     {
         $user = $request->user();
-        $limit = min((int) $request->input('limit', 30), 100);
+        $canViewOthers = $user->can('attendance.manage') || $user->can('attendance.view') || $user->hasRole('Superadmin');
+        $viewAllUsers = false;
+        $targetUserId = $user->id;
 
-        $attendances = DailyAttendance::with(['office', 'checkInMedia', 'checkOutMedia'])
-            ->where('user_id', $user->id)
+        // Jika dipanggil oleh Admin/Superadmin dengan parameter user_id ('all' atau ID spesifik)
+        if ($request->filled('user_id') && $canViewOthers) {
+            $requestedUserId = trim((string) $request->input('user_id'));
+            if (strtolower($requestedUserId) === 'all') {
+                $viewAllUsers = true;
+            } elseif (is_numeric($requestedUserId) && (int) $requestedUserId > 0) {
+                $targetUserId = (int) $requestedUserId;
+            }
+        }
+
+        // Filter bulan (format: YYYY-MM, bawaan bulan berjalan)
+        $month = $request->input('month', Carbon::today()->format('Y-m'));
+        try {
+            $carbonMonth = Carbon::parse($month.'-01');
+        } catch (\Throwable $e) {
+            $carbonMonth = Carbon::today()->startOfMonth();
+            $month = $carbonMonth->format('Y-m');
+        }
+
+        $startOfMonth = $carbonMonth->copy()->startOfMonth()->toDateString();
+        $endOfMonth = $carbonMonth->copy()->endOfMonth()->toDateString();
+
+        $query = DailyAttendance::with(['office', 'checkInMedia', 'checkOutMedia', 'user'])
+            ->whereBetween('work_date', [$startOfMonth, $endOfMonth])
             ->orderByDesc('work_date')
-            ->orderByDesc('check_in_at')
-            ->take($limit)
-            ->get()
-            ->map(function ($att) {
-                return [
-                    'id' => (string) $att->id,
-                    'user_id' => $att->user_id,
-                    'work_date' => $att->work_date ? $att->work_date->toDateString() : null,
-                    'status' => $att->status,
-                    'attendance_channel' => $att->track === 'field' ? 'field' : 'office',
-                    'check_in_at' => $att->check_in_at ? $att->check_in_at->toIso8601String() : null,
-                    'check_out_at' => $att->check_out_at ? $att->check_out_at->toIso8601String() : null,
-                    'check_in_time' => $att->check_in_at ? $att->check_in_at->format('H:i') : null,
-                    'check_out_time' => $att->check_out_at ? $att->check_out_at->format('H:i') : null,
-                    'office_name' => $att->office?->name,
-                    'office_distance_meters' => $att->office_distance_meters,
-                    'wifi_ip' => $att->client_ip,
-                    'wifi_ip_verified' => true,
-                    'is_suspicious' => (bool) $att->is_suspicious,
-                    'review_status' => $att->review_status,
-                    'check_in_photo_url' => $att->checkInMedia?->signed_url,
-                    'check_out_photo_url' => $att->checkOutMedia?->signed_url,
-                ];
-            });
+            ->orderByDesc('check_in_at');
+
+        if (! $viewAllUsers) {
+            $query->where('user_id', $targetUserId);
+        }
+
+        $attendances = $query->get();
+
+        // Hitung statistik bulanan untuk 4 kartu rangkuman: Hadir, Tepat, Terlambat, Total
+        $hadirCount = $attendances->filter(fn ($a) => in_array($a->status, ['hadir', 'field_checkin']))->count();
+        $tepatCount = $attendances->filter(fn ($a) => in_array($a->status, ['hadir', 'field_checkin']) && ((int) ($a->late_minutes ?? 0) === 0))->count();
+        $terlambatCount = $attendances->filter(fn ($a) => in_array($a->status, ['hadir', 'field_checkin']) && ((int) ($a->late_minutes ?? 0) > 0))->count();
+        $totalCount = $attendances->count();
+
+        $mapped = $attendances->map(function ($att) {
+            $lateMinutes = (int) ($att->late_minutes ?? 0);
+            return [
+                'id' => (string) $att->id,
+                'user_id' => $att->user_id,
+                'user_name' => $att->user?->name,
+                'work_date' => $att->work_date ? $att->work_date->toDateString() : null,
+                'status' => $att->status,
+                'attendance_channel' => $att->track === 'field' ? 'field' : 'office',
+                'check_in_at' => $att->check_in_at ? $att->check_in_at->toIso8601String() : null,
+                'check_out_at' => $att->check_out_at ? $att->check_out_at->toIso8601String() : null,
+                'check_in_time' => $att->check_in_at ? $att->check_in_at->format('H:i') : null,
+                'check_out_time' => $att->check_out_at ? $att->check_out_at->format('H:i') : null,
+                'late_minutes' => $lateMinutes,
+                'is_late' => $lateMinutes > 0,
+                'office_name' => $att->office?->name,
+                'office_distance_meters' => $att->office_distance_meters,
+                'wifi_ip' => $att->client_ip,
+                'wifi_ip_verified' => true,
+                'is_suspicious' => (bool) $att->is_suspicious,
+                'suspicious_reason' => $att->suspicious_reason,
+                'review_status' => $att->review_status,
+                'is_manual' => (bool) $att->is_manual,
+                'note' => $att->note,
+                'check_in_photo_url' => $att->checkInMedia?->signed_url,
+                'check_out_photo_url' => $att->checkOutMedia?->signed_url,
+            ];
+        });
+
+        $effectiveSettings = DispatchSetting::getEffective();
 
         return response()->json([
             'success' => true,
-            'data' => $attendances,
+            'month' => $month,
+            'shift_settings' => [
+                'shift_enabled' => (bool) ($effectiveSettings['shift_enabled'] ?? false),
+                'shift_start_time' => (string) ($effectiveSettings['shift_start_time'] ?? '08:00'),
+                'shift_end_time' => (string) ($effectiveSettings['shift_end_time'] ?? '17:00'),
+                'shift_late_tolerance_minutes' => (int) ($effectiveSettings['shift_late_tolerance_minutes'] ?? 0),
+            ],
+            'stats' => [
+                'hadir' => $hadirCount,
+                'tepat' => $tepatCount,
+                'terlambat' => $terlambatCount,
+                'total' => $totalCount,
+            ],
+            'data' => $mapped,
         ]);
     }
 
@@ -190,6 +262,9 @@ class AttendanceController extends Controller
      */
     public function adminToday(Request $request): JsonResponse
     {
+        // Auto-reset absensi hari lampau yang lupa absen pulang
+        $this->attendanceService->autoResetUnclosedAttendances(null, Carbon::today()->toDateString());
+
         $targetDate = $request->input('date');
         $query = DailyAttendance::with(['user.teams', 'office', 'checkInMedia', 'checkOutMedia', 'setBy', 'reviewedBy']);
 
@@ -222,7 +297,7 @@ class AttendanceController extends Controller
 
         $attendances = $query->get()
             ->map(function ($att) {
-                $allowedRadius = $att->office ? max(50, $att->office->radius_meters ?: 50) : 50;
+                $allowedRadius = $att->office ? max(10, (int) ($att->office->radius_meters ?: 50)) : 50;
                 $isOutsideRadius = $att->office_distance_meters !== null && $att->office_distance_meters > $allowedRadius;
 
                 return [
@@ -237,6 +312,14 @@ class AttendanceController extends Controller
                     'is_suspicious' => (bool) $att->is_suspicious,
                     'suspicious_reason' => $att->suspicious_reason,
                     'client_ip' => $att->client_ip,
+                    'ip_analysis' => $att->analyzeIp(),
+                    'device' => $att->device ? [
+                        'id' => $att->device->id,
+                        'device_uuid' => $att->device->device_uuid,
+                        'label' => $att->device->label,
+                        'model' => $att->device->model,
+                        'platform' => $att->device->platform,
+                    ] : null,
                     'check_in_at' => $att->check_in_at?->format('H:i:s'),
                     'check_out_at' => $att->check_out_at?->format('H:i:s'),
                     'latitude' => $att->check_in_lat ? (float) $att->check_in_lat : null,
@@ -366,7 +449,7 @@ class AttendanceController extends Controller
         $validated = $request->validate([
             'user_id' => 'required|exists:users,id',
             'work_date' => 'required|date',
-            'status' => 'required|in:hadir,izin,sakit,alpa',
+            'status' => 'required|in:hadir,izin,sakit,cuti,alpa',
             'reason' => 'required|string|min:5|max:500',
         ], [
             'reason.required' => 'Alasan input manual wajib diisi.',
@@ -397,10 +480,116 @@ class AttendanceController extends Controller
     }
 
     /**
-     * Rekap Absensi Bulanan.
+     * Pencatatan resmi Izin, Sakit, atau Cuti dengan rentang tanggal (PRD v1.3 Bagian 6B).
+     * Otomatis melewati hari Minggu dan hari libur nasional (tabel holidays).
+     */
+    public function recordLeave(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'category' => 'required|in:izin,sakit,cuti',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
+            'reason' => 'required|string|min:5|max:1000',
+        ], [
+            'category.required' => 'Kategori izin/sakit/cuti wajib dipilih.',
+            'category.in' => 'Kategori harus berupa izin, sakit, atau cuti.',
+            'start_date.required' => 'Tanggal mulai wajib diisi.',
+            'end_date.required' => 'Tanggal selesai wajib diisi.',
+            'end_date.after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
+            'reason.required' => 'Alasan wajib diisi.',
+            'reason.min' => 'Alasan minimal 5 karakter.',
+        ]);
+
+        $startDate = Carbon::parse($validated['start_date'])->startOfDay();
+        $endDate = Carbon::parse($validated['end_date'])->startOfDay();
+        $category = $validated['category'];
+        $userId = $validated['user_id'];
+        $actorId = $request->user()->id;
+        $reason = $validated['reason'];
+
+        $holidays = Holiday::whereBetween('holiday_date', [
+            $startDate->toDateString(),
+            $endDate->toDateString(),
+        ])->pluck('holiday_date')->map(fn ($d) => Carbon::parse($d)->toDateString())->flip()->all();
+
+        $savedDates = [];
+        $skippedSundays = 0;
+        $skippedHolidays = 0;
+
+        $current = $startDate->copy();
+        while ($current->lte($endDate)) {
+            $dateStr = $current->toDateString();
+
+            if ($current->isSunday()) {
+                $skippedSundays++;
+                $current->addDay();
+                continue;
+            }
+
+            if (isset($holidays[$dateStr])) {
+                $skippedHolidays++;
+                $current->addDay();
+                continue;
+            }
+
+            DailyAttendance::updateOrCreate([
+                'user_id' => $userId,
+                'work_date' => $dateStr,
+            ], [
+                'status' => $category,
+                'track' => 'office',
+                'is_manual' => true,
+                'note' => $reason,
+                'set_by_id' => $actorId,
+                'check_in_at' => null,
+                'check_out_at' => null,
+            ]);
+
+            $savedDates[] = $dateStr;
+            $current->addDay();
+        }
+
+        if (empty($savedDates)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tidak ada hari kerja efektif pada rentang tanggal yang dipilih (seluruhnya jatuh pada hari Minggu atau libur nasional).',
+            ], 422);
+        }
+
+        $label = match ($category) {
+            'izin' => 'Izin',
+            'sakit' => 'Sakit',
+            'cuti' => 'Cuti',
+            default => ucfirst($category),
+        };
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pencatatan {$label} berhasil disimpan untuk ".count($savedDates).' hari kerja.',
+            'data' => [
+                'user_id' => $userId,
+                'category' => $category,
+                'saved_count' => count($savedDates),
+                'saved_dates' => $savedDates,
+                'skipped_sundays' => $skippedSundays,
+                'skipped_holidays' => $skippedHolidays,
+            ],
+        ]);
+    }
+
+    /**
+     * Rekap Absensi Bulanan (Eksklusif Superadmin sesuai PRD v1.3).
      */
     public function adminRecap(Request $request, AttendanceRecapService $recapService): JsonResponse
     {
+        if (! $request->user()->hasRole(['Superadmin', 'superadmin'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses Terbatas: Menu Rekap Absensi eksklusif untuk Superadmin.',
+            ], 403);
+        }
+
         $month = $request->input('month', Carbon::today()->format('Y-m'));
         $teamId = $request->filled('team_id') ? (int) $request->team_id : null;
         $userId = $request->filled('user_id') ? (int) $request->user_id : null;
@@ -414,10 +603,16 @@ class AttendanceController extends Controller
     }
 
     /**
-     * Ekspor Rekap Absensi Bulanan ke file Excel (.xlsx).
+     * Ekspor Rekap Absensi Bulanan ke file Excel (.xlsx) (Eksklusif Superadmin sesuai PRD v1.3).
      */
-    public function adminRecapExport(Request $request, AttendanceRecapService $recapService): BinaryFileResponse
+    public function adminRecapExport(Request $request, AttendanceRecapService $recapService): BinaryFileResponse|JsonResponse
     {
+        if (! $request->user()->hasRole(['Superadmin', 'superadmin'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses Terbatas: Menu Rekap Absensi eksklusif untuk Superadmin.',
+            ], 403);
+        }
         $month = $request->input('month', Carbon::today()->format('Y-m'));
         $teamId = $request->filled('team_id') ? (int) $request->team_id : null;
         $userId = $request->filled('user_id') ? (int) $request->user_id : null;
@@ -513,6 +708,37 @@ class AttendanceController extends Controller
                 'notes' => $validated['notes'] ?? null,
             ])
             ->log("Absensi lapangan staf {$attendance->user?->name} ".($isApproved ? 'disetujui' : 'ditolak')." oleh {$reviewer->name}.");
+
+        if ($attendance->user) {
+            $notifTitle = $isApproved ? 'Absensi Lapangan Disetujui' : 'Absensi Lapangan Ditolak';
+            $noteSuffix = ! empty($validated['notes']) ? " Catatan: {$validated['notes']}" : '';
+            $notifBody = ($isApproved
+                ? "Absensi lapangan Anda telah disetujui oleh {$reviewer->name} (Status: Hadir)."
+                : "Absensi lapangan Anda ditolak oleh {$reviewer->name} (Status: Alpa).") . $noteSuffix;
+            $notifMeta = [
+                'attendance_id' => $attendance->id,
+                'review_status' => $isApproved ? 'approved' : 'rejected',
+                'url' => '/pwa?tab=absensi',
+            ];
+
+            try {
+                $attendance->user->notify(new \App\Notifications\FieldActivityNotification(
+                    'attendance_reviewed',
+                    $notifTitle,
+                    $notifBody,
+                    '/pwa?tab=absensi',
+                    $notifMeta,
+                ));
+                app(\App\Services\WebPushService::class)->sendToUser(
+                    $attendance->user,
+                    $notifTitle,
+                    $notifBody,
+                    $notifMeta,
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mengirim notifikasi tinjauan absensi: '.$e->getMessage());
+            }
+        }
 
         return response()->json([
             'success' => true,
