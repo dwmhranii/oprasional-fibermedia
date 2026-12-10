@@ -24,7 +24,12 @@ jobs:
       - name: Install Composer Dependencies
         run: composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --ignore-platform-reqs
 
+      - name: Skip FTP Deploy Notice
+        if: ${{ secrets.FTP_SERVER == '' || secrets.FTP_USERNAME == '' || secrets.FTP_PASSWORD == '' }}
+        run: echo "FTP secrets (FTP_SERVER/FTP_USERNAME/FTP_PASSWORD) belum dikonfigurasi di GitHub Secrets. Melewati deploy FTP."
+
       - name: Deploy to cPanel (/Provisioning System/)
+        if: ${{ secrets.FTP_SERVER != '' && secrets.FTP_USERNAME != '' && secrets.FTP_PASSWORD != '' }}
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
